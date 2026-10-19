@@ -69,3 +69,7 @@ android.accept_sdk_license = True
 # p4a.source_dir = .p4a
 p4a.local_recipes = ./recipes
 source.exclude_dirs = recipes,scripts,.git,.github
+
+# Force SDL2 renderer to avoid EGL issues on some devices
+p4a.env = {'SDL_IOS_ORIENTATION': 'portrait', 'KIVY_GL_BACKEND': 'angle_static'}
+
