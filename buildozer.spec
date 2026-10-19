@@ -70,6 +70,6 @@ android.accept_sdk_license = True
 p4a.local_recipes = ./recipes
 source.exclude_dirs = recipes,scripts,.git,.github
 
-# Force SDL2 renderer to avoid EGL issues on some devices
-p4a.env = {'SDL_IOS_ORIENTATION': 'portrait', 'KIVY_GL_BACKEND': 'angle_static'}
+# Reduce build size - exclude pydantic for smaller APK
+requirements = python3==3.14.2,hostpython3==3.14.2,kivy==2.3.1,telethon==1.36.0,pyaes==1.6.1,rsa==4.9.1,pyasn1==0.6.1,aiogram==3.31.0,magic-filter==1.0.12,aiohttp==3.14.4,certifi,yarl==1.25.1,frozenlist==1.8.0,propcache==0.5.4
 
