@@ -5,7 +5,7 @@ title = Telegram Monitor
 
 # (str) Use python-for-android release that supports Python 3.11
 p4a.source = https://github.com/kivy/python-for-android.git
-p4a.branch = release-2024.07.21
+p4a.branch = release-2024.01.21
 
 # (str) Package name
 package.name = tgmonitor
