@@ -39,7 +39,7 @@ jobs:
             ~/.buildozer
             ~/.cargo
             ~/.rustup
-          key: android-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'recipes/**', 'scripts/setup_p4a.py') }}
+          key: android-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'recipes/**') }}-${{ github.sha }}
 
       - name: Install host dependencies
         run: |
