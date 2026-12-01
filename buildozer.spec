@@ -3,10 +3,8 @@
 # (str) Title of your application
 title = Telegram Monitor
 
-# (str) Use latest python-for-android from master
-p4a.source = https://github.com/kivy/python-for-android.git
-p4a.branch = master
-p4a.python_version = 3.11
+# (str) Use pinned python-for-android from .p4a (Python 3.11)
+p4a.source_dir = .p4a
 
 # (str) Package name
 package.name = tgmonitor
