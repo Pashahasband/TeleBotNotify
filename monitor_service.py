@@ -1,15 +1,18 @@
 """
 Сервис мониторинга Telegram-каналов.
-Запускает Telethon (чтение каналов) и aiogram (отправка уведомлений).
+Запускает Telethon (чтение каналов) и aiogram 2.x (отправка уведомлений).
 """
 
 import asyncio
+import logging
 from datetime import datetime
 from typing import Callable, List
 
 from telethon import TelegramClient, events
-from aiogram import Bot, Dispatcher
-from aiogram.filters import Command
+from aiogram import Bot, Dispatcher, types
+from aiogram.contrib.fsm_storage.memory import MemoryStorage
+from aiogram.dispatcher import FSMContext
+from aiogram.dispatcher.filters import Command
 
 import config as app_config
 
@@ -27,7 +30,7 @@ class MonitorService:
         self.log_messages: List[str] = []
         self._on_log_callback: Callable[[str], None] | None = None
         self._on_status_callback: Callable[[str, bool], None] | None = None
-        self._tasks: set[asyncio.Task] = set()
+        self._tasks: set = set()
         self._stopping = False
         self._telethon_ready = False
         self._bot_ready = False
@@ -62,7 +65,7 @@ class MonitorService:
         """Загружает конфигурацию."""
         return app_config.load_config()
 
-    def validate_config(self) -> tuple[bool, str]:
+    def validate_config(self) -> tuple:
         """Проверяет, что все поля заполнены."""
         cfg = self._get_config()
         missing = []
@@ -92,7 +95,7 @@ class MonitorService:
 
     # ==================== BOT HANDLERS ====================
 
-    async def _cmd_start(self, message):
+    async def _cmd_start(self, message: types.Message):
         """Сохраняет ID пользователя для уведомлений."""
         self.notify_chat_id = message.from_user.id
         if self._on_log_callback:
@@ -100,7 +103,7 @@ class MonitorService:
                 f"✅ Бот активирован для @{message.from_user.username}"
             )
 
-    async def _cmd_help(self, message):
+    async def _cmd_help(self, message: types.Message):
         """Показывает справку."""
         await message.answer(
             "Доступные команды:\n"
@@ -109,7 +112,7 @@ class MonitorService:
             "/status — статус мониторинга"
         )
 
-    async def _cmd_status(self, message):
+    async def _cmd_status(self, message: types.Message):
         """Показывает статус."""
         status = "🟢 Работает" if self.is_running else "🔴 Остановлен"
         await message.answer(f"Мониторинг: {status}")
@@ -194,28 +197,31 @@ class MonitorService:
     # ==================== AIogram LOOP ====================
 
     async def _run_bot(self, cfg: dict):
-        """Запускает бота уведомлений."""
+        """Запускает бота уведомлений (aiogram 2.x)."""
         self.log("🤖 Запуск бота уведомлений...")
         self.bot = Bot(token=cfg["bot_token"])
-        self.dp = Dispatcher()
+        storage = MemoryStorage()
+        self.dp = Dispatcher(self.bot, storage=storage)
 
-        @self.dp.message(Command("start"))
-        async def cmd_start(message):
+        @self.dp.message_handler(commands=['start'])
+        async def cmd_start(message: types.Message):
             await self._cmd_start(message)
 
-        @self.dp.message(Command("help"))
-        async def cmd_help(message):
+        @self.dp.message_handler(commands=['help'])
+        async def cmd_help(message: types.Message):
             await self._cmd_help(message)
 
-        @self.dp.message(Command("status"))
-        async def cmd_status(message):
+        @self.dp.message_handler(commands=['status'])
+        async def cmd_status(message: types.Message):
             await self._cmd_status(message)
 
         await self.bot.get_me()
         self._bot_ready = True
         self._set_ready_status()
         self.log("🤖 Бот запущен!")
-        await self.dp.start_polling(self.bot)
+
+        # Запускаем polling в отдельном потоке
+        await self.dp.start_polling(self.bot, polling_timeout=10)
 
     def _set_ready_status(self):
         if self._telethon_ready and self._bot_ready:
