@@ -40,9 +40,9 @@ android.api = 33
 android.minapi = 21
 
 # (str) Android NDK version to use
-android.ndk = 25b
+android.ndk = 23b
 # (str) Use NDK from ANDROID_NDK_HOME
-p4a.ndk_version = 25b
+p4a.ndk_version = 23b
 # (str) Use pre-installed NDK
 p4a.force_android_sdk_clone = 0
 
