@@ -21,7 +21,7 @@ source.include_exts = py,json,kv
 # (list) Application requirements
 # comma separated e.g. requirements = sqlite3,kivy
 # Python version is set via p4a.python_version above
-requirements = kivy==2.3.1,telethon==1.36.0,pyaes==1.6.1,rsa==4.9.1,pyasn1==0.6.1,aiogram==3.10.0,aiohttp==3.14.4,certifi,yarl==1.25.1,frozenlist==1.8.0,propcache==0.5.4
+requirements = kivy==2.3.1,telethon==1.36.0,pyaes==1.6.1,rsa==4.9.1,pyasn1==0.6.1,aiogram==3.10.0,magic-filter==1.0.12,aiohttp==3.14.4,certifi,yarl==1.25.1,frozenlist==1.8.0,propcache==0.5.4
 
 # (str) Supported orientation (landscape, sensorLandscape, portrait or all)
 orientation = portrait
