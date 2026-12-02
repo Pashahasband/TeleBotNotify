@@ -17,7 +17,7 @@ source.include_exts = py,json
 
 # (list) Application requirements
 # Comma-separated: python3 + package names (versions handled by p4a)
-requirements = python3,kivy==2.3.0,telethon==1.36.0,aiogram==3.10.0,aiohttp==3.9.5,certifi==2024.7.4,yarl==1.9.4,aiosignal==1.3.1,frozenlist==1.4.1,multidict==6.0.5
+requirements = python3,kivy==2.3.0,telethon==1.36.0,aiogram==3.10.0,aiohttp==3.9.5,certifi==2024.7.4,yarl==1.9.4,aiosignal==1.3.1,frozenlist==1.4.1,multidict==6.0.5,magic-filter==1.0.12
 
 # (str) Supported orientation
 orientation = portrait
