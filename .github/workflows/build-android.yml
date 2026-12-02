@@ -13,7 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
+
+    env:
+      ANDROID_NDK_VERSION: r25b
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/25.5.4.4.1.1
 
     steps:
       - name: Checkout
@@ -59,6 +63,8 @@ jobs:
       - name: Build debug APK
         run: buildozer android debug
         working-directory: v2
+        env:
+          ANDROID_NDK_VERSION: r25b
 
       - name: Verify artifact
         run: |
