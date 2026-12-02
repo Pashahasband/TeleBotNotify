@@ -61,15 +61,9 @@ author = Your Name <your@email.com>
 
 # ── python-for-android configuration ────────────────────────────────────────
 
-# Use the latest develop branch (most bug fixes)
+# Use release-2024.01.21 (stable, Python 3.11)
 p4a.source = https://github.com/kivy/python-for-android.git
-p4a.branch = develop
-
-# Use Python 3.11 (p4a develop defaults to 3.14 which lacks prebuilt wheels for telethon)
-p4a.python_version = 3.11
-
-# Custom kivy recipe without libthorvg dependency
-p4a.local_recipes = .
+p4a.branch = release-2024.01.21
 
 # Non-interactive, reproducible build
 android.accept_sdk_license = True
