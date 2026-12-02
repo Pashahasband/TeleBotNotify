@@ -3,7 +3,7 @@ Telegram Channel Monitor — Service layer.
 
 Runs two async clients in one event loop:
   1. Telethon — subscribes to target channels and watches for phrases.
-  2. Aiogram  — simple notification bot (/start, /help, /status).
+  2. Aiogram 2.x — simple notification bot (/start, /help, /status).
 """
 
 from __future__ import annotations
@@ -12,8 +12,7 @@ import asyncio
 from datetime import datetime
 from typing import Callable, List, Optional
 
-from aiogram import Bot, Dispatcher
-from aiogram.types import Message
+from aiogram import Bot, Dispatcher, types
 from telethon import TelegramClient, events
 
 import config as app_config
@@ -103,14 +102,14 @@ class MonitorService:
     async def _parse_channels(self, raw: str) -> list[str]:
         return [c.lstrip("@").strip() for c in raw.split(",") if c.strip()]
 
-    # ── Bot handlers (aiogram 3.x) ─────────────────────────────────────────
+    # ── Bot handlers (aiogram 2.x) ─────────────────────────────────────────
 
-    async def _cmd_start(self, message: Message) -> None:
+    async def _cmd_start(self, message: types.Message) -> None:
         self.notify_chat_id = message.from_user.id
         username = f"@{message.from_user.username}" if message.from_user.username else "unknown"
         self.log(f"✅ Бот активирован для {username}")
 
-    async def _cmd_help(self, message: Message) -> None:
+    async def _cmd_help(self, message: types.Message) -> None:
         await message.answer(
             "Доступные команды:\n"
             "/start — активировать уведомления\n"
@@ -118,7 +117,7 @@ class MonitorService:
             "/status — статус мониторинга"
         )
 
-    async def _cmd_status(self, message: Message) -> None:
+    async def _cmd_status(self, message: types.Message) -> None:
         state = "🟢 Работает" if self.is_running else "🔴 Остановлен"
         await message.answer(f"Мониторинг: {state}")
 
@@ -198,9 +197,9 @@ class MonitorService:
         self.bot = Bot(token=cfg["bot_token"])
         self.dp = Dispatcher()
 
-        self.dp.message.register(self._cmd_start, commands=["start"])
-        self.dp.message.register(self._cmd_help, commands=["help"])
-        self.dp.message.register(self._cmd_status, commands=["status"])
+        self.dp.register_message_handler(self._cmd_start, commands=['start'])
+        self.dp.register_message_handler(self._cmd_help, commands=['help'])
+        self.dp.register_message_handler(self._cmd_status, commands=['status'])
 
         await self.bot.get_me()
         self._bot_ready = True
