@@ -57,6 +57,9 @@ jobs:
             "buildozer==1.6.0" "Cython==0.29.34" "setuptools<81"
           rustup toolchain install stable --profile minimal
 
+      - name: Clean p4a cache before build
+        run: rm -rf .buildozer/android/platform/python-for-android
+
       - name: Build debug APK
         run: buildozer android debug
         env:
