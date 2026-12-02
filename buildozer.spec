@@ -65,6 +65,9 @@ author = Your Name <your@email.com>
 p4a.source = https://github.com/kivy/python-for-android.git
 p4a.branch = develop
 
+# Use Python 3.11 (p4a develop defaults to 3.14 which lacks prebuilt wheels for telethon)
+p4a.python_version = 3.11
+
 # Custom kivy recipe without libthorvg dependency
 p4a.local_recipes = .
 
