@@ -61,6 +61,9 @@ author = Your Name <your@email.com>
 p4a.source = https://github.com/kivy/python-for-android.git
 p4a.branch = develop
 
+# Disable lottie (libthorvg) — fixes IndexError with NDK r25b
+p4a.extra_args = --disable-lottie
+
 # Non-interactive, reproducible build
 android.accept_sdk_license = True
 
