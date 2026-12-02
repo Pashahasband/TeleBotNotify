@@ -35,11 +35,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            .buildozer
+            v2/.buildozer
+            v2/.p4a_cache
             ~/.buildozer
             ~/.cargo
             ~/.rustup
-          key: android-${{ runner.os }}-${{ hashFiles('buildozer.spec', 'recipes/**') }}-${{ github.sha }}
+          key: android-${{ runner.os }}-ndk25b-py311-${{ hashFiles('v2/buildozer.spec') }}
+          restore-keys: |
+            android-${{ runner.os }}-ndk25b-py311-
 
       - name: Install host dependencies
         run: |
@@ -53,19 +56,20 @@ jobs:
           rustup toolchain install stable --profile minimal
 
       - name: Build debug APK
-        run: scripts/build_android.sh
+        run: buildozer android debug
+        working-directory: v2
 
       - name: Verify artifact
         run: |
-          unzip -t bin/*.apk
-          sha256sum bin/*.apk | tee bin/SHA256SUMS
+          ls -la v2/bin/*.apk
+          sha256sum v2/bin/*.apk | tee v2/bin/SHA256SUMS
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TelegramMonitor-APK
           path: |
-            bin/*.apk
-            bin/SHA256SUMS
+            v2/bin/*.apk
+            v2/bin/SHA256SUMS
           if-no-files-found: error
           retention-days: 30

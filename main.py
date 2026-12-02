@@ -1,58 +1,59 @@
 """
-Telegram Channel Monitor — Android App
-Kivy UI с двумя экранами: Настройки и Мониторинг
+Telegram Channel Monitor — Android App (Kivy UI).
+Two screens: Settings and Monitoring dashboard.
 """
 
-import asyncio
+from __future__ import annotations
+
 import threading
+
 from kivy.app import App
-from kivy.uix.screenmanager import ScreenManager, Screen, FadeTransition
+from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.button import Button
 from kivy.uix.label import Label
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.screenmanager import Screen, ScreenManager, FadeTransition
 from kivy.uix.textinput import TextInput
-from kivy.core.window import Window
-from kivy.clock import Clock
-from kivy.utils import platform
 
 import config as cfg
 from monitor_service import MonitorService
 
-# === Цветовая схема ===
-PRIMARY = (0.1, 0.4, 0.8)       # Синий
-DARK_BG = (0.08, 0.08, 0.12)    # Тёмный фон
-CARD_BG = (0.14, 0.14, 0.20)    # Фон карточек
-SUCCESS = (0.2, 0.7, 0.3)       # Зелёный
-WARNING = (0.9, 0.6, 0.1)       # Оранжевый
-DANGER = (0.8, 0.2, 0.2)        # Красный
-TEXT = (0.95, 0.95, 0.95)       # Белый текст
-TEXT_DIM = (0.6, 0.6, 0.65)     # Серый текст
+# ── Colours ──────────────────────────────────────────────────────────────────
 
+PRIMARY = (0.1, 0.4, 0.8)
+DARK_BG = (0.08, 0.08, 0.12)
+CARD_BG = (0.14, 0.14, 0.20)
+SUCCESS = (0.2, 0.7, 0.3)
+DANGER = (0.8, 0.2, 0.2)
+TEXT = (0.95, 0.95, 0.95)
+TEXT_DIM = (0.6, 0.6, 0.65)
+
+
+# ── Screens ──────────────────────────────────────────────────────────────────
 
 class SettingsScreen(Screen):
-    """Экран настроек."""
+    """API credentials and channel configuration."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, service: MonitorService, **kwargs):
         super().__init__(**kwargs)
-        self.service = MonitorService()
-        self.setup_ui()
-        self.load_config()
+        self._service = service
+        self._inputs: dict[str, TextInput] = {}
+        self._build_ui()
+        self._load_config()
 
-    def setup_ui(self):
+    # ── UI ───────────────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
         layout = BoxLayout(orientation="vertical", padding=15, spacing=10)
 
-        # Заголовок
         title = Label(
-            text="⚙️ Настройки",
-            font_size="20sp",
-            color=TEXT,
-            size_hint_y=None,
-            height=50,
+            text="⚙️ Настройки", font_size="20sp", color=TEXT,
+            size_hint_y=None, height=50,
         )
         layout.add_widget(title)
 
-        # Поля ввода
         fields = [
             ("API ID", "telethon_api_id", "Число с my.telegram.org"),
             ("API Hash", "telethon_api_hash", "Строка с my.telegram.org"),
@@ -62,307 +63,229 @@ class SettingsScreen(Screen):
             ("Целевая фраза", "target_phrase", "Текст для поиска"),
         ]
 
-        self.inputs = {}
         for label_text, key, hint in fields:
             row = BoxLayout(size_hint_y=None, height=50, spacing=10)
             lbl = Label(
-                text=label_text,
-                color=TEXT_DIM,
-                size_hint_x=0.35,
-                halign="right",
+                text=label_text, color=TEXT_DIM, size_hint_x=0.35, halign="right",
             )
             txt = TextInput(
-                hint_text=hint,
-                multiline=False,
-                size_hint_x=0.65,
-                font_size="14sp",
-                background_color=CARD_BG,
-                foreground_color=TEXT,
+                hint_text=hint, multiline=False, size_hint_x=0.65,
+                font_size="14sp", background_color=CARD_BG, foreground_color=TEXT,
             )
             row.add_widget(lbl)
             row.add_widget(txt)
-            self.inputs[key] = txt
+            self._inputs[key] = txt
             layout.add_widget(row)
 
-        # Кнопка сохранения
         save_btn = Button(
-            text="💾 Сохранить",
-            size_hint_y=None,
-            height=50,
-            background_color=PRIMARY,
-            color=TEXT,
-            font_size="16sp",
+            text="💾 Сохранить", size_hint_y=None, height=50,
+            background_color=PRIMARY, color=TEXT, font_size="16sp",
         )
-        save_btn.bind(on_press=lambda x: self.save_config())
+        save_btn.bind(on_press=lambda *_: self._save_config())
         layout.add_widget(save_btn)
 
-        # Кнопка перехода к мониторингу
         monitor_btn = Button(
-            text="📡 К мониторингу →",
-            size_hint_y=None,
-            height=55,
-            background_color=SUCCESS,
-            color=(1, 1, 1),
-            font_size="18sp",
-            bold=True,
+            text="📡 К мониторингу →", size_hint_y=None, height=55,
+            background_color=SUCCESS, color=(1, 1, 1), font_size="18sp", bold=True,
         )
-        monitor_btn.bind(on_press=lambda x: self.go_to_monitor())
+        monitor_btn.bind(on_press=lambda *_: self._go_to_monitor())
         layout.add_widget(monitor_btn)
 
         self.add_widget(layout)
 
-    def load_config(self):
-        """Загружает сохранённые настройки."""
+    # ── Actions ────────────────────────────────────────────────────────────
+
+    def _load_config(self) -> None:
         data = cfg.load_config()
-        for key, txt in self.inputs.items():
+        for key, txt in self._inputs.items():
             txt.text = data.get(key, "")
 
-    def save_config(self):
-        """Сохраняет настройки."""
-        data = {}
-        for key, txt in self.inputs.items():
-            data[key] = txt.text
+    def _save_config(self) -> None:
+        data = {k: t.text for k, t in self._inputs.items()}
         cfg.save_config(data)
-        self.show_snackbar("✅ Настройки сохранены")
 
-    def go_to_monitor(self):
-        """Переходит на экран мониторинга."""
-        data = {}
-        for key, txt in self.inputs.items():
-            data[key] = txt.text
-        cfg.save_config(data)
+    def _go_to_monitor(self) -> None:
+        self._save_config()
         self.manager.current = "monitor"
-        # Передаём сервис на другой экран
         monitor_screen = self.manager.get_screen("monitor")
-        monitor_screen.set_service(self.service)
+        monitor_screen.set_service(self._service)
 
 
 class MonitorScreen(Screen):
-    """Экран мониторинга — статус + лог."""
+    """Live monitoring dashboard with log."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.service = MonitorService()
-        self.monitor_thread = None
-        self.monitor_loop = None
-        self.setup_ui()
+        self._service: MonitorService | None = None
+        self._loop = None
+        self._log_labels: list[Label] = []
+        self._build_ui()
 
-    def set_service(self, service):
-        """Получает сервис из SettingsScreen (общий экземпляр)."""
-        self.service = service
-        self.service.set_callbacks(
-            on_log=self.on_log_message,
-            on_status=self.on_status_update,
+    # ── Service wiring ───────────────────────────────────────────────────
+
+    def set_service(self, service: MonitorService) -> None:
+        self._service = service
+        service.set_callbacks(
+            on_log=self._queue_log,
+            on_status=self._queue_status,
         )
 
-    def setup_ui(self):
+    def _queue_log(self, message: str) -> None:
+        Clock.schedule_once(lambda _: self._add_log(message), 0)
+
+    def _queue_status(self, status: str, running: bool) -> None:
+        Clock.schedule_once(lambda _: self._update_status(status, running), 0)
+
+    # ── UI ───────────────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
         layout = BoxLayout(orientation="vertical", padding=15, spacing=10)
 
-        # Верхняя панель: статус + кнопки
-        top_bar = BoxLayout(size_hint_y=None, height=60, spacing=10)
-
-        self.status_label = Label(
-            text="⏸ Не запущен",
-            color=TEXT_DIM,
-            font_size="14sp",
+        # Status bar
+        top = BoxLayout(size_hint_y=None, height=60, spacing=10)
+        self._status_label = Label(
+            text="⏸ Не запущен", color=TEXT_DIM, font_size="14sp",
         )
-        top_bar.add_widget(self.status_label)
+        top.add_widget(self._status_label)
 
-        self.start_btn = Button(
-            text="▶ Старт",
-            size_hint_x=None,
-            width=100,
-            background_color=SUCCESS,
-            color=(1, 1, 1),
-            font_size="14sp",
+        self._start_btn = Button(
+            text="▶ Старт", size_hint_x=None, width=100,
+            background_color=SUCCESS, color=(1, 1, 1), font_size="14sp",
         )
-        self.start_btn.bind(on_press=lambda x: self.start_monitoring())
-        top_bar.add_widget(self.start_btn)
+        self._start_btn.bind(on_press=lambda *_: self._start_monitoring())
+        top.add_widget(self._start_btn)
 
-        self.stop_btn = Button(
-            text="⏹ Стоп",
-            size_hint_x=None,
-            width=100,
-            background_color=DANGER,
-            color=TEXT,
-            font_size="14sp",
-            disabled=True,
+        self._stop_btn = Button(
+            text="⏹ Стоп", size_hint_x=None, width=100,
+            background_color=DANGER, color=TEXT, font_size="14sp", disabled=True,
         )
-        self.stop_btn.bind(on_press=lambda x: self.stop_monitoring())
-        top_bar.add_widget(self.stop_btn)
+        self._stop_btn.bind(on_press=lambda *_: self._stop_monitoring())
+        top.add_widget(self._stop_btn)
 
-        layout.add_widget(top_bar)
+        layout.add_widget(top)
 
-        # Разделитель
-        layout.add_widget(
-            Label(
-                text="",
-                size_hint_y=None,
-                height=5,
-                background_color=TEXT_DIM,
-            )
-        )
+        # Separator
+        layout.add_widget(Label(text="", size_hint_y=None, height=5))
 
-        # Лог событий (скроллируемый)
+        # Log header
         log_header = Label(
-            text="📋 Лог событий",
-            color=TEXT_DIM,
-            size_hint_y=None,
-            height=35,
-            font_size="13sp",
+            text="📋 Лог событий", color=TEXT_DIM,
+            size_hint_y=None, height=35, font_size="13sp",
         )
         layout.add_widget(log_header)
 
-        # Кнопка очистки лога
+        # Clear button
         clear_btn = Button(
-            text="🗑 Очистить",
-            size_hint_y=None,
-            height=35,
-            background_color=CARD_BG,
-            color=TEXT_DIM,
-            font_size="12sp",
+            text="🗑 Очистить", size_hint_y=None, height=35,
+            background_color=CARD_BG, color=TEXT_DIM, font_size="12sp",
         )
-        clear_btn.bind(on_press=lambda x: self.clear_log())
+        clear_btn.bind(on_press=lambda *_: self._clear_log())
         layout.add_widget(clear_btn)
 
-        # ScrollView для лога
+        # Log scroll view
         scroll = ScrollView(size_hint=(1, 0.85))
-        self.log_layout = BoxLayout(orientation="vertical", size_hint_y=None)
-        self.log_layout.bind(minimum_height=self.log_layout.setter("height"))
-        self.log_labels = []
-        scroll.add_widget(self.log_layout)
+        self._log_layout = BoxLayout(
+            orientation="vertical", size_hint_y=None,
+        )
+        self._log_layout.bind(minimum_height=self._log_layout.setter("height"))
+        scroll.add_widget(self._log_layout)
         layout.add_widget(scroll)
 
-        # Кнопка назад
+        # Back button
         back_btn = Button(
-            text="← Назад к настройкам",
-            size_hint_y=None,
-            height=45,
-            background_color=CARD_BG,
-            color=TEXT_DIM,
-            font_size="14sp",
+            text="← Назад к настройкам", size_hint_y=None, height=45,
+            background_color=CARD_BG, color=TEXT_DIM, font_size="14sp",
         )
-        back_btn.bind(on_press=lambda x: self.go_back())
+        back_btn.bind(on_press=lambda *_: self._go_back())
         layout.add_widget(back_btn)
 
         self.add_widget(layout)
 
-    def on_log_message(self, message: str):
-        """Вызывается при новом сообщении в лог."""
-        Clock.schedule_once(
-            lambda dt: self.add_log_label(message), 0
-        )
+    # ── Log ────────────────────────────────────────────────────────────────
 
-    def on_status_update(self, status: str, running: bool):
-        """Вызывается при изменении статуса."""
-        Clock.schedule_once(
-            lambda dt: self.update_status_display(status, running), 0
-        )
-
-    def add_log_label(self, message: str):
-        """Добавляет строку лога в UI."""
+    def _add_log(self, message: str) -> None:
         lbl = Label(
-            text=message,
-            color=TEXT,
-            font_size="11sp",
-            text_size=(self.log_layout.width - 20, None),
-            halign="left",
-            valign="top",
-            markup=True,
+            text=message, color=TEXT, font_size="11sp",
+            text_size=(self._log_layout.width - 20, None),
+            halign="left", valign="top", markup=True,
         )
-        self.log_layout.add_widget(lbl)
-        self.log_labels.append(lbl)
-        # Убираем старые, если больше 200
-        while len(self.log_labels) > 200:
-            old = self.log_labels.pop(0)
-            self.log_layout.remove_widget(old)
+        self._log_layout.add_widget(lbl)
+        self._log_labels.append(lbl)
 
-    def update_status_display(self, status: str, running: bool):
-        """Обновляет отображение статуса."""
-        if running:
-            self.status_label.text = f"🟢 {status}"
-            self.status_label.color = SUCCESS
-            self.start_btn.disabled = True
-            self.stop_btn.disabled = False
-        else:
-            self.status_label.text = f"⏸ {status}"
-            self.status_label.color = TEXT_DIM
-            self.start_btn.disabled = False
-            self.stop_btn.disabled = True
+        # Prune old entries
+        while len(self._log_labels) > 200:
+            old = self._log_labels.pop(0)
+            self._log_layout.remove_widget(old)
 
-    def start_monitoring(self):
-        """Запускает мониторинг в отдельном потоке."""
-        self.start_btn.text = "⏳ Запуск..."
-        self.start_btn.disabled = True
-        self.stop_btn.disabled = False
+    def _clear_log(self) -> None:
+        for lbl in self._log_labels:
+            self._log_layout.remove_widget(lbl)
+        self._log_labels.clear()
+        if self._service:
+            self._service.clear_log()
 
-        # Запускаем в отдельном потоке, чтобы не блокировать Kivy UI
-        self.monitor_thread = threading.Thread(
-            target=self._run_in_thread, daemon=True
-        )
-        self.monitor_thread.start()
+    # ── Status ─────────────────────────────────────────────────────────────
 
-    def _run_in_thread(self):
-        """Запускает asyncio в отдельном потоке."""
-        loop = None
+    def _update_status(self, status: str, running: bool) -> None:
+        prefix = "🟢" if running else "⏸"
+        self._status_label.text = f"{prefix} {status}"
+        self._status_label.color = SUCCESS if running else TEXT_DIM
+        self._start_btn.disabled = running
+        self._stop_btn.disabled = not running
+
+    # ── Monitoring lifecycle ───────────────────────────────────────────────
+
+    def _start_monitoring(self) -> None:
+        self._start_btn.text = "⏳ Запуск…"
+        self._start_btn.disabled = True
+        self._stop_btn.disabled = False
+
+        thread = threading.Thread(target=self._run_async, daemon=True)
+        thread.start()
+
+    def _run_async(self) -> None:
+        import asyncio
+        loop = asyncio.new_event_loop()
+        self._loop = loop
+        asyncio.set_event_loop(loop)
+
         try:
-            loop = asyncio.new_event_loop()
-            self.monitor_loop = loop
-            asyncio.set_event_loop(loop)
-            loop.run_until_complete(self.service.start_monitoring())
-        except Exception as e:
-            self.service.log(f"Критическая ошибка: {e}")
+            loop.run_until_complete(self._service.start_monitoring())
+        except Exception as exc:
+            if self._service:
+                self._service.log(f"Критическая ошибка: {exc}")
         finally:
-            if loop is not None:
-                loop.close()
-            self.monitor_loop = None
+            loop.close()
+            self._loop = None
             Clock.schedule_once(
-                lambda dt: (
-                    setattr(self.start_btn, "text", "▶ Старт"),
-                    setattr(self.start_btn, "disabled", False),
-                    setattr(self.stop_btn, "disabled", True),
-                )[1], 0
+                lambda _: (
+                    setattr(self._start_btn, "text", "▶ Старт"),
+                    setattr(self._start_btn, "disabled", False),
+                    setattr(self._stop_btn, "disabled", True),
+                ), 0,
             )
 
-    def stop_monitoring(self):
-        """Останавливает мониторинг."""
-        self.service.log("🛑 Остановка по кнопке")
-        self.stop_btn.disabled = True
-        loop = self.monitor_loop
-        if loop and loop.is_running():
+    def _stop_monitoring(self) -> None:
+        import asyncio
+        if self._service and self._loop and self._loop.is_running():
             asyncio.run_coroutine_threadsafe(
-                self.service.stop_monitoring(), loop
+                self._service.stop_monitoring(), self._loop,
             )
 
-    def clear_log(self):
-        """Очищает лог."""
-        for lbl in self.log_labels:
-            self.log_layout.remove_widget(lbl)
-        self.log_labels.clear()
-        self.service.clear_log()
-
-    def go_back(self):
-        """Возвращается к настройкам."""
+    def _go_back(self) -> None:
         self.manager.current = "settings"
 
 
-class ScreenManagerCustom(ScreenManager):
-    """ScreenManager с анимацией перехода."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.transition = FadeTransition(duration=0.2)
-
+# ── App ──────────────────────────────────────────────────────────────────────
 
 class MonitorApp(App):
-    """Главное приложение."""
-
-    def build(self):
+    def build(self) -> ScreenManager:
         Window.clearcolor = DARK_BG
-        Window.size = (400, 800)
 
-        sm = ScreenManagerCustom()
-        sm.add_widget(SettingsScreen(name="settings"))
+        sm = ScreenManager(transition=FadeTransition(duration=0.2))
+        service = MonitorService()
+
+        sm.add_widget(SettingsScreen(service, name="settings"))
         sm.add_widget(MonitorScreen(name="monitor"))
 
         return sm

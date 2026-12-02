@@ -3,10 +3,6 @@
 # (str) Title of your application
 title = Telegram Monitor
 
-# (str) Use python-for-android develop branch (supports Python 3.11)
-p4a.source = https://github.com/kivy/python-for-android.git
-p4a.branch = develop
-
 # (str) Package name
 package.name = tgmonitor
 
@@ -17,14 +13,13 @@ package.domain = org.tgmonitor
 source.dir = .
 
 # (list) Source files to include (let empty to include all the files)
-source.include_exts = py,json,kv
+source.include_exts = py,json
 
 # (list) Application requirements
-# comma separated e.g. requirements = sqlite3,kivy
-# Python version is set via p4a.python_version above
-requirements = kivy==2.2.1,telethon==1.36.0,pyaes==1.6.1,rsa==4.9.1,pyasn1==0.6.1,aiogram==2.25.1,aiohttp==3.9.5,certifi,yarl==1.9.4,frozenlist==1.4.0,propcache==0.5.4
+# Comma-separated: python3 + package names (versions handled by p4a)
+requirements = python3,kivy==2.3.0,telethon==1.36.0,aiogram==3.10.0,aiohttp==3.9.5,certifi==2024.7.4,yarl==1.9.4,aiosignal==1.3.1,frozenlist==1.4.1,multidict==6.0.5
 
-# (str) Supported orientation (landscape, sensorLandscape, portrait or all)
+# (str) Supported orientation
 orientation = portrait
 
 # (bool) Indicate if the application should be fullscreen or not
@@ -33,30 +28,26 @@ fullscreen = 0
 # (list) Permissions
 android.permissions = INTERNET,ACCESS_NETWORK_STATE
 
-# (int) Target Android API, should be as high as possible.
-android.api = 33
+# (int) Target Android API
+android.api = 34
 
 # (int) Minimum API your APK will support.
 android.minapi = 21
 
 # (str) Android NDK version to use
 android.ndk = 25b
-# (str) Use NDK from ANDROID_NDK_HOME
-p4a.ndk_version = 25b
-# (str) Use pre-installed NDK
-p4a.force_android_sdk_clone = 0
 
 # (str) The Android arch to build for
 android.archs = arm64-v8a,armeabi-v7a
 
-# (bool) Use python-storage
+# (bool) Use python-storage (don't bundle Python)
 python.storage = False
 
 # (str) Android logcat filters
 logcat.tags = *:D
 
 # (int) Android package source version
-version = 0.1.1
+version = 0.2.0
 
 # (str) Comment
 comment = Мониторинг Telegram-каналов
@@ -64,9 +55,19 @@ comment = Мониторинг Telegram-каналов
 # (list) Author information
 author = Your Name <your@email.com>
 
-# Non-interactive, reproducible Android build configuration.
-android.accept_sdk_license = True
-# p4a.source_dir = .p4a
-p4a.local_recipes = ./recipes
-source.exclude_dirs = recipes,scripts,.git,.github
+# ── python-for-android configuration ────────────────────────────────────────
 
+# Use the latest develop branch (most bug fixes)
+p4a.source = https://github.com/kivy/python-for-android.git
+p4a.branch = develop
+
+# Non-interactive, reproducible build
+android.accept_sdk_license = True
+
+# Exclude build artifacts and non-Python dirs
+source.exclude_dirs = \
+    .git \
+    .github \
+    .buildozer \
+    __pycache__ \
+    bin

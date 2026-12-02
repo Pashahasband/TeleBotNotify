@@ -1,8 +1,16 @@
+# Build artifacts
 .buildozer/
-.p4a/
-.venv/
+bin/
+
+# Python
 __pycache__/
 *.py[cod]
-bin/*.apk
-bin/*.aab
-bin/SHA256SUMS
+*.so
+.venv/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store

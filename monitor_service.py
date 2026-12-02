@@ -1,110 +1,116 @@
 """
-Сервис мониторинга Telegram-каналов.
-Запускает Telethon (чтение каналов) и aiogram 2.x (отправка уведомлений).
+Telegram Channel Monitor — Service layer.
+
+Runs two async clients in one event loop:
+  1. Telethon — subscribes to target channels and watches for phrases.
+  2. Aiogram  — simple notification bot (/start, /help, /status).
 """
 
-import asyncio
-import logging
-from datetime import datetime
-from typing import Callable, List
+from __future__ import annotations
 
+import asyncio
+from datetime import datetime
+from typing import Callable, List, Optional
+
+from aiogram import Bot, Dispatcher
+from aiogram.types import Message
 from telethon import TelegramClient, events
-from aiogram import Bot, Dispatcher, types
-from aiogram.contrib.fsm_storage.memory import MemoryStorage
-from aiogram.dispatcher import FSMContext
-from aiogram.dispatcher.filters import Command
 
 import config as app_config
 
 
-class MonitorService:
-    """Сервис мониторинга каналов."""
+# ── Helpers ──────────────────────────────────────────────────────────────────
 
-    def __init__(self):
-        self.telethon_client: TelegramClient | None = None
-        self.bot: Bot | None = None
-        self.dp: Dispatcher | None = None
+def _timestamp() -> str:
+    return datetime.now().strftime("%H:%M:%S")
+
+
+def _truncate(text: str, length: int = 250) -> str:
+    return text[:length] + ("\u2026" if len(text) > length else "")
+
+
+# ── MonitorService ───────────────────────────────────────────────────────────
+
+class MonitorService:
+    """Coordinates Telethon reader and Aiogram notifier."""
+
+    def __init__(self) -> None:
+        self.telethon_client: Optional[TelegramClient] = None
+        self.bot: Optional[Bot] = None
+        self.dp: Optional[Dispatcher] = None
         self.is_running = False
-        self.is_authenticating = False
-        self.notify_chat_id = None
+        self.notify_chat_id: Optional[int] = None
+
+        # Callbacks set by the UI layer
+        self._on_log: Optional[Callable[[str], None]] = None
+        self._on_status: Optional[Callable[[str, bool], None]] = None
+
+        # Internal state
         self.log_messages: List[str] = []
-        self._on_log_callback: Callable[[str], None] | None = None
-        self._on_status_callback: Callable[[str, bool], None] | None = None
-        self._tasks: set = set()
+        self._tasks: set[asyncio.Task] = set()
         self._stopping = False
         self._telethon_ready = False
         self._bot_ready = False
+
+    # ── Callbacks ──────────────────────────────────────────────────────────
 
     def set_callbacks(
         self,
         on_log: Callable[[str], None],
         on_status: Callable[[str, bool], None],
-    ):
-        """Устанавливает коллбеки для обновления UI."""
-        self._on_log_callback = on_log
-        self._on_status_callback = on_status
+    ) -> None:
+        self._on_log = on_log
+        self._on_status = on_status
 
-    def log(self, message: str):
-        """Добавляет сообщение в лог и вызывает коллбек."""
-        timestamp = datetime.now().strftime("%H:%M:%S")
-        entry = f"[{timestamp}] {message}"
+    # ── Logging & status ───────────────────────────────────────────────────
+
+    def log(self, message: str) -> None:
+        entry = f"[{_timestamp()}] {message}"
         self.log_messages.append(entry)
-        # Храним не больше 500 записей
         if len(self.log_messages) > 500:
             self.log_messages = self.log_messages[-500:]
-        if self._on_log_callback:
-            self._on_log_callback(entry)
+        if self._on_log:
+            self._on_log(entry)
 
-    def set_status(self, status: str, running: bool):
-        """Устанавливает статус и вызывает коллбек."""
+    def set_status(self, status: str, running: bool) -> None:
         self.is_running = running
-        if self._on_status_callback:
-            self._on_status_callback(status, running)
+        if self._on_status:
+            self._on_status(status, running)
 
-    def _get_config(self) -> dict:
-        """Загружает конфигурацию."""
+    # ── Configuration ──────────────────────────────────────────────────────
+
+    def _config(self) -> dict:
         return app_config.load_config()
 
-    def validate_config(self) -> tuple:
-        """Проверяет, что все поля заполнены."""
-        cfg = self._get_config()
-        missing = []
-        if not cfg.get("telethon_api_id"):
-            missing.append("API ID")
-        if not cfg.get("telethon_api_hash"):
-            missing.append("API Hash")
-        if not cfg.get("telethon_phone"):
-            missing.append("Номер телефона")
-        if not cfg.get("bot_token") or cfg.get("bot_token") == "YOUR_BOT_TOKEN_HERE":
-            missing.append("Токен бота")
-        if not cfg.get("channels"):
-            missing.append("Каналы")
-        if not cfg.get("target_phrase"):
-            missing.append("Целевая фраза")
-
+    def validate(self) -> tuple[bool, str]:
+        cfg = self._config()
+        missing = [
+            name
+            for name, key in [
+                ("API ID", "telethon_api_id"),
+                ("API Hash", "telethon_api_hash"),
+                ("Номер телефона", "telethon_phone"),
+                ("Токен бота", "bot_token"),
+                ("Каналы", "channels"),
+                ("Целевая фраза", "target_phrase"),
+            ]
+            if not cfg.get(key)
+        ]
         if missing:
             return False, f"Не заполнено: {', '.join(missing)}"
         return True, ""
 
-    async def _parse_channels(self, channels_str: str) -> list:
-        """Парсит строку каналов в список."""
-        channels = [c.strip() for c in channels_str.split(",") if c.strip()]
-        # Убираем @ если есть
-        channels = [c.lstrip("@") for c in channels]
-        return channels
+    async def _parse_channels(self, raw: str) -> list[str]:
+        return [c.lstrip("@").strip() for c in raw.split(",") if c.strip()]
 
-    # ==================== BOT HANDLERS ====================
+    # ── Bot handlers (aiogram 3.x) ─────────────────────────────────────────
 
-    async def _cmd_start(self, message: types.Message):
-        """Сохраняет ID пользователя для уведомлений."""
+    async def _cmd_start(self, message: Message) -> None:
         self.notify_chat_id = message.from_user.id
-        if self._on_log_callback:
-            self._on_log_callback(
-                f"✅ Бот активирован для @{message.from_user.username}"
-            )
+        username = f"@{message.from_user.username}" if message.from_user.username else "unknown"
+        self.log(f"✅ Бот активирован для {username}")
 
-    async def _cmd_help(self, message: types.Message):
-        """Показывает справку."""
+    async def _cmd_help(self, message: Message) -> None:
         await message.answer(
             "Доступные команды:\n"
             "/start — активировать уведомления\n"
@@ -112,74 +118,64 @@ class MonitorService:
             "/status — статус мониторинга"
         )
 
-    async def _cmd_status(self, message: types.Message):
-        """Показывает статус."""
-        status = "🟢 Работает" if self.is_running else "🔴 Остановлен"
-        await message.answer(f"Мониторинг: {status}")
+    async def _cmd_status(self, message: Message) -> None:
+        state = "🟢 Работает" if self.is_running else "🔴 Остановлен"
+        await message.answer(f"Мониторинг: {state}")
 
-    # ==================== CHANNEL HANDLER ====================
+    # ── Channel handler ────────────────────────────────────────────────────
 
-    async def _on_channel_message(self, event):
-        """Обрабатывает новое сообщение из канала."""
+    async def _on_channel_message(self, event) -> None:
         text = event.message.message
         if not text:
             return
 
-        cfg = self._get_config()
+        cfg = self._config()
         target = cfg.get("target_phrase", "").strip().lower()
 
-        if target and target in text.lower():
-            # Формируем ссылку
-            if event.chat.username:
-                link = f"https://t.me/{event.chat.username}/{event.message.id}"
-            else:
-                link = "Ссылка недоступна (канал частный)"
+        if target and target not in text.lower():
+            return
 
-            alert_text = (
-                f"🚨 <b>Найдено совпадение!</b>\n\n"
-                f"📢 <b>Канал:</b> {event.chat.title}\n"
-                f"📝 <b>Текст:</b> {text[:250]}{'...' if len(text) > 250 else ''}\n"
-                f"🔗 <b>Ссылка:</b> {link}"
-            )
+        # Build link
+        if event.chat.username:
+            link = f"https://t.me/{event.chat.username}/{event.message.id}"
+        else:
+            link = "Ссылка недоступна (канал частный)"
 
-            if self.notify_chat_id and self.bot:
-                try:
-                    await self.bot.send_message(
-                        chat_id=self.notify_chat_id,
-                        text=alert_text,
-                        parse_mode="HTML",
-                    )
-                    self.log(f"📨 Уведомление отправлено из '{event.chat.title}'")
-                except Exception as e:
-                    self.log(f"❌ Ошибка отправки: {e}")
-            else:
-                self.log("⚠️ Notify chat ID не установлен. Отправь /start боту")
-
-    # ==================== TELETHON LOOP ====================
-
-    async def _run_telethon(self, cfg: dict):
-        """Запускает Telethon клиент."""
-        self.log("📡 Подключение к Telegram (MTProto)...")
-        api_id = int(cfg["telethon_api_id"])
-
-        session_name = cfg.get("session_name", "monitor_session")
-        session_path = app_config.DATA_DIR / session_name
-
-        self.telethon_client = TelegramClient(
-            session_path,
-            api_id,
-            cfg["telethon_api_hash"],
+        alert = (
+            f"🚨 <b>Найдено совпадение!</b>\n\n"
+            f"📢 <b>Канал:</b> {event.chat.title}\n"
+            f"📝 <b>Текст:</b> {_truncate(text)}\n"
+            f"🔗 <b>Ссылка:</b> {link}"
         )
 
-        # Авторизация
-        self.is_authenticating = True
-        self.set_status("Авторизация...", False)
-        self.log("🔐 Авторизация...")
+        if self.notify_chat_id and self.bot:
+            try:
+                await self.bot.send_message(
+                    chat_id=self.notify_chat_id, text=alert, parse_mode="HTML"
+                )
+                self.log(f"📨 Уведомление из '{event.chat.title}'")
+            except Exception as exc:
+                self.log(f"❌ Ошибка отправки: {exc}")
+        else:
+            self.log("⚠️ Chat ID не установлен. Отправь /start боту")
 
+    # ── Telethon client ────────────────────────────────────────────────────
+
+    async def _run_telethon(self, cfg: dict) -> None:
+        self.log("📡 Подключение к Telegram (MTProto)…")
+
+        api_id = int(cfg["telethon_api_id"])
+        session_path = app_config.DATA_DIR / cfg.get("session_name", "monitor_session")
+
+        self.telethon_client = TelegramClient(
+            session_path, api_id, cfg["telethon_api_hash"]
+        )
+
+        self.set_status("Авторизация…", False)
+        self.log("🔐 Авторизация…")
         await self.telethon_client.start(phone=cfg["telethon_phone"])
         self.log("✅ Авторизация успешна!")
 
-        # Настраиваем обработчик каналов
         channels = await self._parse_channels(cfg["channels"])
         self.log(f"👀 Мониторинг: {', '.join(channels)}")
         self.log(f"🔍 Фраза: '{cfg['target_phrase']}'")
@@ -189,64 +185,52 @@ class MonitorService:
             await self._on_channel_message(event)
 
         self._telethon_ready = True
-        self._set_ready_status()
+        self._check_ready()
         self.log("🚀 Telethon запущен!")
 
         await self.telethon_client.run_until_disconnected()
 
-    # ==================== AIogram LOOP ====================
+    # ── Aiogram bot ────────────────────────────────────────────────────────
 
-    async def _run_bot(self, cfg: dict):
-        """Запускает бота уведомлений (aiogram 2.x)."""
-        self.log("🤖 Запуск бота уведомлений...")
+    async def _run_bot(self, cfg: dict) -> None:
+        self.log("🤖 Запуск бота уведомлений…")
+
         self.bot = Bot(token=cfg["bot_token"])
-        storage = MemoryStorage()
-        self.dp = Dispatcher(self.bot, storage=storage)
+        self.dp = Dispatcher()
 
-        @self.dp.message_handler(commands=['start'])
-        async def cmd_start(message: types.Message):
-            await self._cmd_start(message)
-
-        @self.dp.message_handler(commands=['help'])
-        async def cmd_help(message: types.Message):
-            await self._cmd_help(message)
-
-        @self.dp.message_handler(commands=['status'])
-        async def cmd_status(message: types.Message):
-            await self._cmd_status(message)
+        self.dp.message.register(self._cmd_start, commands=["start"])
+        self.dp.message.register(self._cmd_help, commands=["help"])
+        self.dp.message.register(self._cmd_status, commands=["status"])
 
         await self.bot.get_me()
         self._bot_ready = True
-        self._set_ready_status()
+        self._check_ready()
         self.log("🤖 Бот запущен!")
 
-        # Запускаем polling в отдельном потоке
         await self.dp.start_polling(self.bot, polling_timeout=10)
 
-    def _set_ready_status(self):
+    # ── Coordination ───────────────────────────────────────────────────────
+
+    def _check_ready(self) -> None:
         if self._telethon_ready and self._bot_ready:
             self.set_status("Мониторинг активен", True)
             self.log("🚀 Мониторинг запущен!")
 
-    # ==================== MAIN LOOP ====================
-
-    async def start_monitoring(self):
-        """Запускает мониторинг."""
-        # Проверяем конфиг
-        valid, msg = self.validate_config()
-        if not valid:
+    async def start_monitoring(self) -> None:
+        """Entry point — runs both clients until one stops."""
+        ok, msg = self.validate()
+        if not ok:
             self.set_status(msg, False)
             self.log(f"❌ Ошибка конфигурации: {msg}")
             return
 
-        cfg = self._get_config()
-        self.set_status("Подключение...", False)
+        cfg = self._config()
+        self.set_status("Подключение…", False)
         self._stopping = False
         self._telethon_ready = False
         self._bot_ready = False
 
         try:
-            # Both clients share one asyncio loop in the worker thread.
             self._tasks = {
                 asyncio.create_task(self._run_telethon(cfg)),
                 asyncio.create_task(self._run_bot(cfg)),
@@ -254,56 +238,59 @@ class MonitorService:
             done, pending = await asyncio.wait(
                 self._tasks, return_when=asyncio.FIRST_COMPLETED
             )
+
             for task in done:
-                exception = task.exception()
-                if exception:
-                    raise exception
+                exc = task.exception()
+                if exc:
+                    raise exc
+
             if pending and not self._stopping:
                 raise RuntimeError("Один из клиентов неожиданно остановлен")
 
-        except ValueError as e:
-            self.log(f"❌ Ошибка данных: {e}")
-            self.set_status("Ошибка данных", False)
-        except Exception as e:
-            self.log(f"❌ Ошибка: {e}")
-            self.set_status(f"Ошибка: {str(e)[:50]}", False)
+        except Exception as exc:
+            self.log(f"❌ Ошибка: {exc}")
+            self.set_status(f"Ошибка: {exc}", False)
         finally:
-            for task in self._tasks:
-                if not task.done():
-                    task.cancel()
-            if self._tasks:
-                await asyncio.gather(*self._tasks, return_exceptions=True)
-            self._tasks.clear()
-            await self._close_clients()
-            self.is_running = False
-            self.is_authenticating = False
-            if self._stopping:
-                self.set_status("Остановлен", False)
+            await self._cleanup()
 
-    async def _close_clients(self):
-        if self.telethon_client and self.telethon_client.is_connected():
-            await self.telethon_client.disconnect()
-        if self.bot:
-            await self.bot.session.close()
-
-    async def stop_monitoring(self):
-        """Останавливает мониторинг."""
-        self.log("🛑 Остановка мониторинга...")
+    async def stop_monitoring(self) -> None:
+        self.log("🛑 Остановка мониторинга…")
         self._stopping = True
+
         if self.dp:
             try:
                 await self.dp.stop_polling()
             except RuntimeError:
                 pass
+
         if self.telethon_client and self.telethon_client.is_connected():
             await self.telethon_client.disconnect()
+
+        await self._cleanup()
         self.set_status("Остановлен", False)
         self.log("🛑 Остановлено")
 
+    async def _cleanup(self) -> None:
+        for task in self._tasks:
+            if not task.done():
+                task.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks.clear()
+
+        if self.telethon_client and self.telethon_client.is_connected():
+            await self.telethon_client.disconnect()
+        if self.bot:
+            await self.bot.session.close()
+
+        self.is_running = False
+        if not self._stopping:
+            self.set_status("Неожиданная остановка", False)
+
+    # ── UI helpers ──────────────────────────────────────────────────────────
+
     def get_log(self) -> List[str]:
-        """Возвращает последние сообщения лога."""
         return list(self.log_messages)
 
-    def clear_log(self):
-        """Очищает лог."""
+    def clear_log(self) -> None:
         self.log_messages.clear()
