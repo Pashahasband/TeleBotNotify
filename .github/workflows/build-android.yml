@@ -43,7 +43,8 @@ jobs:
             ~/.buildozer
             ~/.cargo
             ~/.rustup
-          key: android-${{ runner.os }}-ndk25b-py311-${{ hashFiles('buildozer.spec') }}
+            .github/workflows
+          key: android-${{ runner.os }}-ndk25b-py311-${{ hashFiles('buildozer.spec', 'pythonforandroid/**/*', '.github/workflows/*.yml') }}
 
       - name: Install host dependencies
         run: |
