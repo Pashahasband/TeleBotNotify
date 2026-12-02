@@ -17,7 +17,11 @@ source.include_exts = py,json
 
 # (list) Application requirements
 # Comma-separated: python3 + package names (versions handled by p4a)
-requirements = python3,kivy==2.3.0,telethon==1.36.0,aiogram==3.10.0,aiohttp==3.9.5,certifi==2024.7.4,yarl==1.9.4,aiosignal==1.3.1,frozenlist==1.4.1,multidict==6.0.5
+# kivy installed via pip to avoid libthorvg dependency issue in p4a recipe
+requirements = python3,telethon==1.36.0,aiogram==3.10.0,aiohttp==3.9.5,certifi==2024.7.4,yarl==1.9.4,aiosignal==1.3.1,frozenlist==1.4.1,multidict==6.0.5
+
+# Install kivy via pip (not p4a recipe) to avoid libthorvg build failure
+p4a.pip = kivy==2.3.0
 
 # (str) Supported orientation
 orientation = portrait
