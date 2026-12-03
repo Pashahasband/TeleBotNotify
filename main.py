@@ -15,6 +15,7 @@ from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.screenmanager import Screen, ScreenManager, FadeTransition
 from kivy.uix.textinput import TextInput
+from kivy.uix.widget import Widget
 
 import config as cfg
 from monitor_service import MonitorService
@@ -77,7 +78,7 @@ class SettingsScreen(Screen):
             layout.add_widget(row)
 
         # ── Spacer: занимает всё свободное место, прижимая кнопки к низу ──
-        layout.add_widget(Label(size_hint_y=None, height=0))
+        layout.add_widget(Widget())
 
         save_btn = Button(
             text="💾 Сохранить", size_hint_y=None, height=50,
