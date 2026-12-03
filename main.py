@@ -64,12 +64,30 @@ class SettingsScreen(Screen):
         )
 
         fields = [
-            ("API ID", "telethon_api_id", "Число с my.telegram.org"),
-            ("API Hash", "telethon_api_hash", "Строка с my.telegram.org"),
-            ("Номер телефона", "telethon_phone", "+79991234567"),
-            ("Токен бота", "bot_token", "От @BotFather"),
-            ("Каналы", "channels", "channel1,channel2,channel3"),
-            ("Целевая фраза", "target_phrase", "Текст для поиска"),
+            (
+                "API ID", "telethon_api_id",
+                "my.telegram.org → Apps → Create app →\nВзять цифру (напр. 21054837)",
+            ),
+            (
+                "API Hash", "telethon_api_hash",
+                "my.telegram.org → Apps → Create app →\nВзять строку (напр. a1b2c3d4e5f6)",
+            ),
+            (
+                "Номер телефона", "telethon_phone",
+                "Ваш номер для входа в Telegram\n(напр. +79991234567)",
+            ),
+            (
+                "Токен бота", "bot_token",
+                "@BotFather → /newbot →\nВзять токен (напр. 123456:ABC-DEF...)",
+            ),
+            (
+                "Каналы", "channels",
+                "Имена каналов через запятую\n(напр. @durov,@paveldurov)",
+            ),
+            (
+                "Целевая фраза", "target_phrase",
+                "Текст для поиска в постах\n(напр. скидка,акция,бесплатно)",
+            ),
         ]
 
         for label_text, key, hint in fields:
