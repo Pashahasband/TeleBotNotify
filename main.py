@@ -53,6 +53,16 @@ class SettingsScreen(Screen):
         )
         layout.add_widget(title)
 
+        # ── Поля в прокручиваемой области (занимает всё свободное место) ──
+        scroll = ScrollView(size_hint_y=1)
+        scroll_content = BoxLayout(
+            orientation="vertical", size_hint_y=None, spacing=10,
+            padding=(0, 10),
+        )
+        scroll_content.bind(
+            minimum_height=scroll_content.setter("height"),
+        )
+
         fields = [
             ("API ID", "telethon_api_id", "Число с my.telegram.org"),
             ("API Hash", "telethon_api_hash", "Строка с my.telegram.org"),
@@ -74,8 +84,12 @@ class SettingsScreen(Screen):
             row.add_widget(lbl)
             row.add_widget(txt)
             self._inputs[key] = txt
-            layout.add_widget(row)
+            scroll_content.add_widget(row)
 
+        scroll.add_widget(scroll_content)
+        layout.add_widget(scroll)
+
+        # ── Кнопки фиксированные внизу ──
         save_btn = Button(
             text="💾 Сохранить", size_hint_y=None, height=50,
             background_color=PRIMARY, color=TEXT, font_size="16sp",
