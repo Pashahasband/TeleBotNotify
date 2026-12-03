@@ -45,23 +45,13 @@ class SettingsScreen(Screen):
     # ── UI ───────────────────────────────────────────────────────────────
 
     def _build_ui(self) -> None:
-        layout = BoxLayout(orientation="vertical", padding=10, spacing=0)
-
-        # ── Верхняя часть: прокручиваемые поля ───────────────────────────
-        scroll = ScrollView(size_hint=(1, 0.85))
-        scroll_content = BoxLayout(
-            orientation="vertical", size_hint_y=None,
-            padding=(15, 15, 15, 120), spacing=14,
-        )
-        scroll_content.bind(
-            minimum_height=scroll_content.setter("height"),
-        )
+        layout = BoxLayout(orientation="vertical", padding=15, spacing=10)
 
         title = Label(
-            text="⚙️ Настройки", font_size="22sp", color=TEXT,
+            text="⚙️ Настройки", font_size="20sp", color=TEXT,
             size_hint_y=None, height=50,
         )
-        scroll_content.add_widget(title)
+        layout.add_widget(title)
 
         fields = [
             ("API ID", "telethon_api_id", "Число с my.telegram.org"),
@@ -73,44 +63,37 @@ class SettingsScreen(Screen):
         ]
 
         for label_text, key, hint in fields:
-            row = BoxLayout(size_hint_y=None, height=56, spacing=12)
+            row = BoxLayout(size_hint_y=None, height=50, spacing=10)
             lbl = Label(
-                text=label_text, color=TEXT_DIM,
-                size_hint_x=0.30, halign="right",
-                font_size="14sp",
+                text=label_text, color=TEXT_DIM, size_hint_x=0.35, halign="right",
             )
             txt = TextInput(
-                hint_text=hint, multiline=False,
-                size_hint_x=0.70, font_size="16sp",
-                background_color=CARD_BG, foreground_color=TEXT,
-                padding=(10, 0),
+                hint_text=hint, multiline=False, size_hint_x=0.65,
+                font_size="14sp", background_color=CARD_BG, foreground_color=TEXT,
             )
             row.add_widget(lbl)
             row.add_widget(txt)
             self._inputs[key] = txt
-            scroll_content.add_widget(row)
+            layout.add_widget(row)
 
-        scroll.add_widget(scroll_content)
-        layout.add_widget(scroll)
-
-        # ── Нижняя часть: кнопки (фиксированные) ────────────────────────
-        btns = BoxLayout(orientation="vertical", spacing=8, size_hint_y=None, height=110)
+        # ── Spacer: занимает всё свободное место, прижимая кнопки к низу ──
+        layout.add_widget(Label(size_hint_y=None, height=0))
 
         save_btn = Button(
             text="💾 Сохранить", size_hint_y=None, height=50,
             background_color=PRIMARY, color=TEXT, font_size="16sp",
         )
         save_btn.bind(on_press=lambda *_: self._save_config())
-        btns.add_widget(save_btn)
+        layout.add_widget(save_btn)
 
         monitor_btn = Button(
-            text="📡 К мониторингу →", size_hint_y=None, height=52,
+            text="📡 К мониторингу →", size_hint_y=None, height=55,
             background_color=SUCCESS, color=(1, 1, 1), font_size="18sp", bold=True,
         )
         monitor_btn.bind(on_press=lambda *_: self._go_to_monitor())
-        btns.add_widget(monitor_btn)
+        layout.add_widget(monitor_btn)
 
-        layout.add_widget(btns)
+        self.add_widget(layout)
 
     # ── Actions ────────────────────────────────────────────────────────────
 
