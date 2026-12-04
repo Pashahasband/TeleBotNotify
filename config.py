@@ -9,12 +9,20 @@ from pathlib import Path
 
 def _data_dir() -> Path:
     """Return a writable persistent directory for the current platform."""
+    # Try android.storage first (standard Kivy on Android)
     try:
         from android.storage import app_storage_path
         return Path(app_storage_path())
     except ImportError:
-        # Fallback for desktop testing
-        return Path.home() / ".tgmonitor"
+        pass
+    
+    # Try Android internal storage via environment variable
+    android_data = Path("/data/data/org.tgmonitor.tgmonitor")
+    if android_data.exists():
+        return android_data / "files"
+    
+    # Fallback for desktop testing
+    return Path.home() / ".tgmonitor"
 
 
 DATA_DIR = _data_dir()
@@ -63,6 +71,8 @@ def save_config(data: dict) -> bool:
         return True
     except (IOError, OSError) as e:
         print(f"❌ Ошибка сохранения конфига: {e}")
+        print(f"   DATA_DIR: {DATA_DIR}")
+        print(f"   CONFIG_FILE: {CONFIG_FILE}")
         return False
 
 
@@ -87,11 +97,20 @@ def import_config(filepath: str) -> tuple[bool, str]:
         for key, value in defaults.items():
             if key not in data:
                 data[key] = value
-        # Save to app storage
-        save_config(data)
-        return True, f"✅ Конг загружен из {filepath}"
-    except (json.JSONDecodeError, IOError, OSError, KeyError) as e:
-        return False, f"❌ Ошибка импорта: {e}"
+        # Save to app storage - CHECK RESULT!
+        saved = save_config(data)
+        if saved:
+            return True, f"✅ Конфиг загружен из {filepath}"
+        else:
+            return False, f"❌ Не удалось сохранить конфиг в {CONFIG_FILE}"
+    except json.JSONDecodeError as e:
+        return False, f"❌ Ошибка чтения JSON: {e}"
+    except IOError as e:
+        return False, f"❌ Ошибка файла: {e}"
+    except OSError as e:
+        return False, f"❌ Ошибка системы: {e}"
+    except KeyError as e:
+        return False, f"❌ Пропущено поле: {e}"
 
 
 def reset_config() -> bool:
