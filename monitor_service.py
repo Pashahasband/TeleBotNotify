@@ -18,6 +18,15 @@ from telethon import TelegramClient, events
 import config as app_config
 
 
+# Global reference to the code input screen (set by main.py)
+_code_input_screen: Optional["CodeInputScreen"] = None
+
+
+def set_code_input_screen(screen) -> None:
+    global _code_input_screen
+    _code_input_screen = screen
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _timestamp() -> str:
@@ -50,6 +59,11 @@ class MonitorService:
         self._stopping = False
         self._telethon_ready = False
         self._bot_ready = False
+
+        # Verification code support
+        self._verification_code: Optional[str] = None
+        self._verification_event: Optional[asyncio.Event] = None
+        self._pending_verification = False
 
     # ── Callbacks ──────────────────────────────────────────────────────────
 
@@ -98,6 +112,11 @@ class MonitorService:
         if missing:
             return False, f"Не заполнено: {', '.join(missing)}"
         return True, ""
+
+    def needs_2fa(self) -> bool:
+        """Check if 2FA password is configured."""
+        cfg = self._config()
+        return bool(cfg.get("telethon_password"))
 
     async def _parse_channels(self, raw: str) -> list[str]:
         return [c.lstrip("@").strip() for c in raw.split(",") if c.strip()]
@@ -172,7 +191,48 @@ class MonitorService:
 
         self.set_status("Авторизация…", False)
         self.log("🔐 Авторизация…")
-        await self.telethon_client.start(phone=cfg["telethon_phone"])
+
+        # Prepare start kwargs
+        start_kwargs = {"phone": cfg["telethon_phone"]}
+        if cfg.get("telethon_password"):
+            start_kwargs["password"] = cfg["telethon_password"]
+
+        try:
+            await self.telethon_client.start(**start_kwargs)
+        except Exception as exc:
+            error_msg = str(exc).lower()
+            # Check if we need verification code
+            if "code" in error_msg or "phone_code" in error_msg:
+                self.log("📱 Запрос кода подтверждения…")
+                self._pending_verification = True
+                self._verification_event = asyncio.Event()
+
+                # Try to show code input screen
+                if _code_input_screen:
+                    _code_input_screen.set_service(self)
+                    # Switch to code input screen
+                    from kivy.clock import Clock
+                    def switch_to_code(_):
+                        _code_input_screen.manager.current = "code_input"
+                    Clock.schedule_once(switch_to_code, 0.5)
+
+                # Wait for user to enter code
+                await self._verification_event.wait()
+
+                if self._verification_code:
+                    self.log(f"🔑 Код получен, повторная попытка…")
+                    start_kwargs["phone_code"] = self._verification_code
+                    try:
+                        await self.telethon_client.start(**start_kwargs)
+                    except Exception as exc2:
+                        self.log(f"❌ Ошибка с кодом: {exc2}")
+                        raise
+                else:
+                    self.log("❌ Код не введён")
+                    raise RuntimeError("Код подтверждения не введён")
+            else:
+                raise
+
         self.log("✅ Авторизация успешна!")
 
         channels = await self._parse_channels(cfg["channels"])
@@ -278,9 +338,15 @@ class MonitorService:
         self._tasks.clear()
 
         if self.telethon_client and self.telethon_client.is_connected():
-            await self.telethon_client.disconnect()
-        if self.bot:
-            await self.bot.session.close()
+            try:
+                await self.telethon_client.disconnect()
+            except Exception:
+                pass
+        if self.bot and self.bot.session:
+            try:
+                await self.bot.session.close()
+            except Exception:
+                pass
 
         self.is_running = False
         if not self._stopping:
@@ -293,3 +359,20 @@ class MonitorService:
 
     def clear_log(self) -> None:
         self.log_messages.clear()
+
+    # ── Verification code ──────────────────────────────────────────────────
+
+    def submit_verification_code(self, code: str) -> None:
+        """Called when user submits verification code from UI."""
+        self._verification_code = code
+        if self._verification_event:
+            self._verification_event.set()
+        self._pending_verification = False
+        self.log("✅ Код подтверждения отправлен")
+
+    def cancel_verification(self) -> None:
+        """Called when user cancels code input."""
+        self._pending_verification = False
+        if self._verification_event:
+            self._verification_event.set()  # Signal with empty code
+        self.log("❌ Ввод кода отменён")

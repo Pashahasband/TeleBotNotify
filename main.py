@@ -17,7 +17,7 @@ from kivy.uix.screenmanager import Screen, ScreenManager, FadeTransition
 from kivy.uix.textinput import TextInput
 
 import config as cfg
-from monitor_service import MonitorService
+from monitor_service import MonitorService, set_code_input_screen
 
 # ── Colours ──────────────────────────────────────────────────────────────────
 
@@ -75,6 +75,10 @@ class SettingsScreen(Screen):
             (
                 "Номер телефона", "telethon_phone",
                 "Ваш номер для входа в Telegram\n(напр. +79991234567)",
+            ),
+            (
+                "Пароль (2FA)", "telethon_password",
+                "Двухфакторный пароль Telegram\n(если установлен, иначе оставить пустым)",
             ),
             (
                 "Токен бота", "bot_token",
@@ -140,6 +144,72 @@ class SettingsScreen(Screen):
         self.manager.current = "monitor"
         monitor_screen = self.manager.get_screen("monitor")
         monitor_screen.set_service(self._service)
+
+
+class CodeInputScreen(Screen):
+    """Screen for entering SMS verification code."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._service: MonitorService | None = None
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        layout = BoxLayout(orientation="vertical", padding=20, spacing=15)
+
+        title = Label(
+            text="🔐 Введите код подтверждения",
+            font_size="18sp", color=TEXT, size_hint_y=None, height=45,
+        )
+        layout.add_widget(title)
+
+        hint = Label(
+            text="Telegram отправил код на ваш номер.\nВведите его здесь:",
+            font_size="13sp", color=TEXT_DIM, size_hint_y=None, height=50,
+        )
+        layout.add_widget(hint)
+
+        self._code_input = TextInput(
+            hint_text="Код из SMS", multiline=False,
+            size_hint=(1, 0.2), font_size="18sp",
+            background_color=CARD_BG, foreground_color=TEXT,
+            input_filter="digits",
+        )
+        layout.add_widget(self._code_input)
+
+        submit_btn = Button(
+            text="✅ Подтвердить", size_hint_y=None, height=50,
+            background_color=SUCCESS, color=(1, 1, 1), font_size="16sp",
+        )
+        submit_btn.bind(on_press=lambda *_: self._submit_code())
+        layout.add_widget(submit_btn)
+
+        cancel_btn = Button(
+            text="❌ Отмена", size_hint_y=None, height=45,
+            background_color=CARD_BG, color=TEXT_DIM, font_size="14sp",
+        )
+        cancel_btn.bind(on_press=lambda *_: self._cancel())
+        layout.add_widget(cancel_btn)
+
+        self.add_widget(layout)
+
+    def set_service(self, service: MonitorService) -> None:
+        self._service = service
+
+    def _submit_code(self) -> None:
+        code = self._code_input.text.strip()
+        if not code:
+            return
+        if self._service:
+            self._service.submit_verification_code(code)
+            self._code_input.text = ""
+            self._code_input.hint_text = "⏳ Проверка…"
+            Clock.schedule_once(lambda _: setattr(self._code_input, "hint_text", "Код из SMS"), 3)
+
+    def _cancel(self) -> None:
+        if self._service:
+            self._service.cancel_verification()
+        self.manager.current = "monitor"
 
 
 class MonitorScreen(Screen):
@@ -313,6 +383,11 @@ class MonitorApp(App):
     def build(self) -> ScreenManager:
         sm = ScreenManager(transition=FadeTransition(duration=0.2))
         service = MonitorService()
+
+        # Set up code input screen reference
+        code_screen = CodeInputScreen(name="code_input")
+        sm.add_widget(code_screen)
+        set_code_input_screen(code_screen)
 
         sm.add_widget(SettingsScreen(service, name="settings"))
         sm.add_widget(MonitorScreen(name="monitor"))
