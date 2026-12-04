@@ -185,7 +185,7 @@ class SettingsScreen(Screen):
         try:
             import datetime
             # Use app's internal directory
-            export_dir = Path("/data/data/org.tgmonitor.tgmonitor/files")
+            export_dir = cfg.DATA_DIR
             export_dir.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
@@ -199,7 +199,7 @@ class SettingsScreen(Screen):
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
-            import_dir = Path("/data/data/org.tgmonitor.tgmonitor/files")
+            import_dir = cfg.DATA_DIR
             
             # Find latest config file
             config_files = list(import_dir.glob("tgmonitor_config_*.json"))

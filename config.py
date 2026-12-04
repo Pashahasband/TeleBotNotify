@@ -16,7 +16,7 @@ def _data_dir() -> Path:
     except ImportError:
         pass
     
-    # Try Android internal storage via environment variable
+    # Try Android internal storage
     android_data = Path("/data/data/org.tgmonitor.tgmonitor")
     if android_data.exists():
         return android_data / "files"
@@ -25,8 +25,8 @@ def _data_dir() -> Path:
     return Path.home() / ".tgmonitor"
 
 
+# Get data dir but don't create it yet - create lazily
 DATA_DIR = _data_dir()
-DATA_DIR.mkdir(parents=True, exist_ok=True)
 CONFIG_FILE = DATA_DIR / "monitor_config.json"
 
 
@@ -42,10 +42,20 @@ def default_config() -> dict:
     }
 
 
-def load_config() -> dict:
-    """Load config from file, create if not exists."""
+def _ensure_dir():
+    """Create data directory if it doesn't exist."""
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        return True
+    except (IOError, OSError):
+        return False
+
+
+def load_config() -> dict:
+    """Load config from file, create if not exists."""
+    if not _ensure_dir():
+        return default_config()
+    try:
         if CONFIG_FILE.exists():
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -62,8 +72,10 @@ def load_config() -> dict:
 
 def save_config(data: dict) -> bool:
     """Save config to file atomically."""
+    if not _ensure_dir():
+        print(f"❌ Не удалось создать директорию: {DATA_DIR}")
+        return False
     try:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
         temporary_file = CONFIG_FILE.with_suffix(".tmp")
         with open(temporary_file, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
@@ -71,8 +83,6 @@ def save_config(data: dict) -> bool:
         return True
     except (IOError, OSError) as e:
         print(f"❌ Ошибка сохранения конфига: {e}")
-        print(f"   DATA_DIR: {DATA_DIR}")
-        print(f"   CONFIG_FILE: {CONFIG_FILE}")
         return False
 
 
