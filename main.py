@@ -41,6 +41,9 @@ class SettingsScreen(Screen):
         self._inputs: dict[str, TextInput] = {}
         self._build_ui()
         self._load_config()
+        # Bind text changes to auto-save
+        for key, txt in self._inputs.items():
+            txt.bind(text=lambda instance, value, k=key: self._auto_save(k, value))
 
     # ── UI ───────────────────────────────────────────────────────────────
 
@@ -131,11 +134,22 @@ class SettingsScreen(Screen):
     # ── Actions ────────────────────────────────────────────────────────────
 
     def _load_config(self) -> None:
+        """Load saved config and populate fields."""
         data = cfg.load_config()
         for key, txt in self._inputs.items():
             txt.text = data.get(key, "")
 
+    def _auto_save(self, key: str, value: str) -> None:
+        """Auto-save a single field when it changes."""
+        try:
+            data = cfg.load_config()
+            data[key] = value
+            cfg.save_config(data)
+        except Exception:
+            pass
+
     def _save_config(self) -> None:
+        """Save all fields to config file."""
         data = {k: t.text for k, t in self._inputs.items()}
         cfg.save_config(data)
 

@@ -11,9 +11,10 @@ def _data_dir() -> Path:
     """Return a writable persistent directory for the current platform."""
     try:
         from android.storage import app_storage_path
+        return Path(app_storage_path())
     except ImportError:
+        # Fallback for desktop testing
         return Path.home() / ".tgmonitor"
-    return Path(app_storage_path())
 
 
 DATA_DIR = _data_dir()
@@ -34,14 +35,32 @@ def default_config() -> dict:
 
 
 def load_config() -> dict:
-    if CONFIG_FILE.exists():
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+    """Load config from file, create if not exists."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if CONFIG_FILE.exists():
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                # Merge with defaults to ensure all keys exist
+                defaults = default_config()
+                for key, value in defaults.items():
+                    if key not in data:
+                        data[key] = value
+                return data
+    except (json.JSONDecodeError, IOError, OSError) as e:
+        print(f"⚠️ Ошибка загрузки конфига: {e}")
     return default_config()
 
 
-def save_config(data: dict):
-    temporary_file = CONFIG_FILE.with_suffix(".tmp")
-    with open(temporary_file, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    temporary_file.replace(CONFIG_FILE)
+def save_config(data: dict) -> bool:
+    """Save config to file atomically."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        temporary_file = CONFIG_FILE.with_suffix(".tmp")
+        with open(temporary_file, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        temporary_file.replace(CONFIG_FILE)
+        return True
+    except (IOError, OSError) as e:
+        print(f"❌ Ошибка сохранения конфига: {e}")
+        return False
