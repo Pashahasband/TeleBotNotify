@@ -184,8 +184,9 @@ class SettingsScreen(Screen):
         """Export config to a JSON file."""
         try:
             import datetime
-            from android.storage import app_storage_path
-            export_dir = Path(app_storage_path()) / "Download"
+            import os
+            # Use /sdcard/Download for Android
+            export_dir = Path("/sdcard/Download")
             export_dir.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
@@ -193,13 +194,14 @@ class SettingsScreen(Screen):
             success, message = cfg.export_config(filepath)
             self._show_message(message, success)
         except Exception as e:
-            self._show_message(f"❌ Ошибка: {e}", False)
+            import traceback
+            self._show_message(f"❌ Ошибка: {e}\n{traceback.format_exc()}", False)
 
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
-            from android.storage import app_storage_path
-            import_dir = Path(app_storage_path()) / "Download"
+            import os
+            import_dir = Path("/sdcard/Download")
             
             # Find latest config file in Download directory
             config_files = list(import_dir.glob("tgmonitor_config_*.json"))
@@ -215,7 +217,8 @@ class SettingsScreen(Screen):
                 self._load_config()
             self._show_message(message, success)
         except Exception as e:
-            self._show_message(f"❌ Ошибка: {e}", False)
+            import traceback
+            self._show_message(f"❌ Ошибка: {e}\n{traceback.format_exc()}", False)
 
     def _reset_config(self) -> None:
         """Reset config to defaults."""
@@ -231,18 +234,16 @@ class SettingsScreen(Screen):
             msg_label = Label(
                 text=message,
                 color=SUCCESS if success else DANGER,
-                font_size="14sp",
+                font_size="12sp",
                 size_hint_y=None,
-                height=30,
+                height=25,
             )
-            # Get the main layout - it's the first child of the screen
-            if self.content and len(self.content.children) > 0:
-                layout = self.content.children[0]
-                layout.add_widget(msg_label)
-                Clock.schedule_once(
-                    lambda _: layout.remove_widget(msg_label) if msg_label in layout.children else None,
-                    3
-                )
+            # Add to the screen directly (self IS the content)
+            self.add_widget(msg_label)
+            Clock.schedule_once(
+                lambda _: self.remove_widget(msg_label) if msg_label in self.children else None,
+                3
+            )
         except Exception:
             pass  # Silently fail - don't crash the app
 
