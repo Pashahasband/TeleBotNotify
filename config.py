@@ -64,3 +64,36 @@ def save_config(data: dict) -> bool:
     except (IOError, OSError) as e:
         print(f"❌ Ошибка сохранения конфига: {e}")
         return False
+
+
+def export_config(filepath: str) -> tuple[bool, str]:
+    """Export current config to a JSON file."""
+    try:
+        data = load_config()
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return True, f"✅ Конфиг сохранён в {filepath}"
+    except (IOError, OSError) as e:
+        return False, f"❌ Ошибка экспорта: {e}"
+
+
+def import_config(filepath: str) -> tuple[bool, str]:
+    """Import config from a JSON file."""
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        # Validate and merge with defaults
+        defaults = default_config()
+        for key, value in defaults.items():
+            if key not in data:
+                data[key] = value
+        # Save to app storage
+        save_config(data)
+        return True, f"✅ Конг загружен из {filepath}"
+    except (json.JSONDecodeError, IOError, OSError, KeyError) as e:
+        return False, f"❌ Ошибка импорта: {e}"
+
+
+def reset_config() -> bool:
+    """Reset config to defaults."""
+    return save_config(default_config())

@@ -122,6 +122,32 @@ class SettingsScreen(Screen):
         save_btn.bind(on_press=lambda *_: self._save_config())
         layout.add_widget(save_btn)
 
+        # Config management buttons
+        config_btns = BoxLayout(size_hint_y=None, height=140, spacing=10)
+
+        export_btn = Button(
+            text="📤 Экспорт", size_hint_x=0.5,
+            background_color=(0.2, 0.5, 0.2), color=TEXT, font_size="14sp",
+        )
+        export_btn.bind(on_press=lambda *_: self._export_config())
+        config_btns.add_widget(export_btn)
+
+        import_btn = Button(
+            text="📥 Импорт", size_hint_x=0.5,
+            background_color=(0.5, 0.2, 0.5), color=TEXT, font_size="14sp",
+        )
+        import_btn.bind(on_press=lambda *_: self._import_config())
+        config_btns.add_widget(import_btn)
+
+        layout.add_widget(config_btns)
+
+        reset_btn = Button(
+            text="🗑 Сбросить конфиг", size_hint_y=None, height=45,
+            background_color=DANGER, color=TEXT, font_size="14sp",
+        )
+        reset_btn.bind(on_press=lambda *_: self._reset_config())
+        layout.add_widget(reset_btn)
+
         monitor_btn = Button(
             text="📡 К мониторингу →", size_hint_y=None, height=55,
             background_color=SUCCESS, color=(1, 1, 1), font_size="18sp", bold=True,
@@ -152,6 +178,69 @@ class SettingsScreen(Screen):
         """Save all fields to config file."""
         data = {k: t.text for k, t in self._inputs.items()}
         cfg.save_config(data)
+
+    def _export_config(self) -> None:
+        """Export config to a JSON file."""
+        import datetime
+        try:
+            from android.storage import app_storage_path
+            export_dir = Path(app_storage_path()) / "Download"
+        except ImportError:
+            export_dir = Path.home() / "Desktop"
+        
+        export_dir.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
+        
+        success, message = cfg.export_config(filepath)
+        self._show_message(message, success)
+
+    def _import_config(self) -> None:
+        """Import config from a JSON file."""
+        try:
+            from android.storage import app_storage_path
+            import_dir = Path(app_storage_path()) / "Download"
+        except ImportError:
+            import_dir = Path.home()
+        
+        # Find latest config file in Download directory
+        config_files = list(import_dir.glob("tgmonitor_config_*.json"))
+        if not config_files:
+            self._show_message("❌ Нет файлов конфига в Download", False)
+            return
+        
+        # Use the most recent file
+        latest = max(config_files, key=lambda p: p.stat().st_mtime)
+        success, message = cfg.import_config(str(latest))
+        
+        if success:
+            self._load_config()
+        self._show_message(message, success)
+
+    def _reset_config(self) -> None:
+        """Reset config to defaults."""
+        if cfg.reset_config():
+            self._load_config()
+            self._show_message("✅ Конфиг сброшен", True)
+        else:
+            self._show_message("❌ Ошибка сброса конфига", False)
+
+    def _show_message(self, message: str, success: bool) -> None:
+        """Show a temporary message to the user."""
+        msg_label = Label(
+            text=message,
+            color=SUCCESS if success else DANGER,
+            font_size="14sp",
+            size_hint_y=None,
+            height=30,
+        )
+        # Insert before the save button
+        layout = self.content.children[0]  # Main layout
+        layout.add_widget(msg_label)
+        Clock.schedule_once(
+            lambda _: layout.remove_widget(msg_label) if msg_label in layout.children else None,
+            3
+        )
 
     def _go_to_monitor(self) -> None:
         self._save_config()
