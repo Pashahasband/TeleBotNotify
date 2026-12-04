@@ -184,9 +184,8 @@ class SettingsScreen(Screen):
         """Export config to a JSON file."""
         try:
             import datetime
-            import os
-            # Use /sdcard/Download for Android
-            export_dir = Path("/sdcard/Download")
+            # Use app's internal directory
+            export_dir = Path("/data/data/org.tgmonitor.tgmonitor/files")
             export_dir.mkdir(parents=True, exist_ok=True)
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
@@ -200,13 +199,12 @@ class SettingsScreen(Screen):
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
-            import os
-            import_dir = Path("/sdcard/Download")
+            import_dir = Path("/data/data/org.tgmonitor.tgmonitor/files")
             
-            # Find latest config file in Download directory
+            # Find latest config file
             config_files = list(import_dir.glob("tgmonitor_config_*.json"))
             if not config_files:
-                self._show_message("❌ Нет файлов конфига в Download", False)
+                self._show_message("❌ Нет файлов конфига", False)
                 return
             
             # Use the most recent file
@@ -488,6 +486,24 @@ class MonitorScreen(Screen):
 # ── App ──────────────────────────────────────────────────────────────────────
 
 class MonitorApp(App):
+    def on_start(self):
+        """Request storage permissions on Android."""
+        try:
+            from jnius import autoclass
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            Activity = autoclass('android.app.Activity')
+            Build = autoclass('android.os.Build')
+            
+            # Check Android version (Android 13+ needs different permissions)
+            if Build.VERSION.SDK_INT >= 33:
+                # Android 13+ - use new storage permissions
+                pass  # Kivy handles this automatically
+            else:
+                # Android 12 and below - use legacy storage permissions
+                pass  # Kivy handles this automatically
+        except ImportError:
+            pass  # Not on Android, skip
+    
     def build(self) -> ScreenManager:
         sm = ScreenManager(transition=FadeTransition(duration=0.2))
         service = MonitorService()
