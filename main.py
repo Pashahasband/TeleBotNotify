@@ -6,6 +6,7 @@ Two screens: Settings and Monitoring dashboard.
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -181,41 +182,40 @@ class SettingsScreen(Screen):
 
     def _export_config(self) -> None:
         """Export config to a JSON file."""
-        import datetime
         try:
+            import datetime
             from android.storage import app_storage_path
             export_dir = Path(app_storage_path()) / "Download"
-        except ImportError:
-            export_dir = Path.home() / "Desktop"
-        
-        export_dir.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
-        
-        success, message = cfg.export_config(filepath)
-        self._show_message(message, success)
+            export_dir.mkdir(parents=True, exist_ok=True)
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            filepath = str(export_dir / f"tgmonitor_config_{timestamp}.json")
+            
+            success, message = cfg.export_config(filepath)
+            self._show_message(message, success)
+        except Exception as e:
+            self._show_message(f"❌ Ошибка: {e}", False)
 
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
             from android.storage import app_storage_path
             import_dir = Path(app_storage_path()) / "Download"
-        except ImportError:
-            import_dir = Path.home()
-        
-        # Find latest config file in Download directory
-        config_files = list(import_dir.glob("tgmonitor_config_*.json"))
-        if not config_files:
-            self._show_message("❌ Нет файлов конфига в Download", False)
-            return
-        
-        # Use the most recent file
-        latest = max(config_files, key=lambda p: p.stat().st_mtime)
-        success, message = cfg.import_config(str(latest))
-        
-        if success:
-            self._load_config()
-        self._show_message(message, success)
+            
+            # Find latest config file in Download directory
+            config_files = list(import_dir.glob("tgmonitor_config_*.json"))
+            if not config_files:
+                self._show_message("❌ Нет файлов конфига в Download", False)
+                return
+            
+            # Use the most recent file
+            latest = max(config_files, key=lambda p: p.stat().st_mtime)
+            success, message = cfg.import_config(str(latest))
+            
+            if success:
+                self._load_config()
+            self._show_message(message, success)
+        except Exception as e:
+            self._show_message(f"❌ Ошибка: {e}", False)
 
     def _reset_config(self) -> None:
         """Reset config to defaults."""
@@ -227,20 +227,24 @@ class SettingsScreen(Screen):
 
     def _show_message(self, message: str, success: bool) -> None:
         """Show a temporary message to the user."""
-        msg_label = Label(
-            text=message,
-            color=SUCCESS if success else DANGER,
-            font_size="14sp",
-            size_hint_y=None,
-            height=30,
-        )
-        # Insert before the save button
-        layout = self.content.children[0]  # Main layout
-        layout.add_widget(msg_label)
-        Clock.schedule_once(
-            lambda _: layout.remove_widget(msg_label) if msg_label in layout.children else None,
-            3
-        )
+        try:
+            msg_label = Label(
+                text=message,
+                color=SUCCESS if success else DANGER,
+                font_size="14sp",
+                size_hint_y=None,
+                height=30,
+            )
+            # Get the main layout - it's the first child of the screen
+            if self.content and len(self.content.children) > 0:
+                layout = self.content.children[0]
+                layout.add_widget(msg_label)
+                Clock.schedule_once(
+                    lambda _: layout.remove_widget(msg_label) if msg_label in layout.children else None,
+                    3
+                )
+        except Exception:
+            pass  # Silently fail - don't crash the app
 
     def _go_to_monitor(self) -> None:
         self._save_config()
