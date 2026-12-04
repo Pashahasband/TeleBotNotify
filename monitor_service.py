@@ -65,6 +65,9 @@ class MonitorService:
         self._verification_event: Optional[asyncio.Event] = None
         self._pending_verification = False
 
+        # Channel filtering
+        self._monitored_channels: List[str] = []
+
     # ── Callbacks ──────────────────────────────────────────────────────────
 
     def set_callbacks(
@@ -239,9 +242,19 @@ class MonitorService:
         self.log(f"👀 Мониторинг: {', '.join(channels)}")
         self.log(f"🔍 Фраза: '{cfg['target_phrase']}'")
 
-        @self.telethon_client.on(events.NewMessage(chats=channels))
+        # Store channels for filtering in handler
+        self._monitored_channels = channels
+
+        @self.telethon_client.on(events.NewMessage)
         async def handler(event):
-            await self._on_channel_message(event)
+            # Filter by monitored channels
+            if event.chat:
+                chat_username = event.chat.username
+                chat_title = event.chat.title
+                if chat_username and chat_username.lower() in [c.lower() for c in channels]:
+                    await self._on_channel_message(event)
+                elif chat_title and chat_title.lower() in [c.lower() for c in channels]:
+                    await self._on_channel_message(event)
 
         self._telethon_ready = True
         self._check_ready()
