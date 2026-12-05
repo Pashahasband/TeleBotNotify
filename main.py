@@ -181,8 +181,7 @@ class SettingsScreen(Screen):
             success, message = cfg.export_config(filepath)
             self._show_message(message, success)
         except Exception as e:
-            import traceback
-            self._show_message(f"❌ Ошибка: {e}\n{traceback.format_exc()}", False)
+            self._show_message(f"❌ Ошибка экспорта: {e}", False)
 
     def _import_config(self) -> None:
         """Import config from a JSON file."""

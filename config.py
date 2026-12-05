@@ -5,6 +5,7 @@
 
 import json
 from pathlib import Path
+from typing import Any
 
 
 def _data_dir() -> Path:
@@ -43,6 +44,13 @@ def default_config() -> dict:
     }
 
 
+def normalize_config(data: dict[str, Any] | None) -> dict:
+    """Merge persisted data with defaults and discard unknown values."""
+    defaults = default_config()
+    source = data if isinstance(data, dict) else {}
+    return {key: source.get(key, value) for key, value in defaults.items()}
+
+
 def _ensure_dir():
     """Create data directory if it doesn't exist."""
     try:
@@ -60,12 +68,7 @@ def load_config() -> dict:
         if CONFIG_FILE.exists():
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                # Merge with defaults to ensure all keys exist
-                defaults = default_config()
-                for key, value in defaults.items():
-                    if key not in data:
-                        data[key] = value
-                return data
+                return normalize_config(data)
     except (json.JSONDecodeError, IOError, OSError) as e:
         print(f"⚠️ Ошибка загрузки конфига: {e}")
     return default_config()
@@ -103,11 +106,9 @@ def import_config(filepath: str) -> tuple[bool, str]:
     try:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-        # Validate and merge with defaults
-        defaults = default_config()
-        for key, value in defaults.items():
-            if key not in data:
-                data[key] = value
+        data = normalize_config(data)
+        if not data.get("telethon_api_id") or not data.get("bot_token"):
+            return False, "❌ В конфиге отсутствуют обязательные поля"
         # Save to app storage - CHECK RESULT!
         saved = save_config(data)
         if saved:

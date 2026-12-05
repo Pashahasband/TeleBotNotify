@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -59,6 +59,11 @@ jobs:
             "buildozer==1.6.0" "Cython==0.29.34" "setuptools<81"
           rustup toolchain install stable --profile minimal
 
+      - name: Run Python tests
+        run: |
+          python -m pip install pytest
+          pytest -q
+
       - name: Build debug APK
         run: buildozer android debug
         env:
@@ -67,6 +72,8 @@ jobs:
       - name: Verify artifact
         run: |
           ls -la bin/*.apk
+          unzip -t bin/*.apk
+          command -v aapt && aapt dump badging bin/*.apk | grep -E "package: name=|sdkVersion:|targetSdkVersion:|native-code:" || true
           sha256sum bin/*.apk | tee bin/SHA256SUMS
 
       - name: Upload APK

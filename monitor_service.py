@@ -71,10 +71,6 @@ class MonitorService:
         # Verification code support
         self._verification_code: Optional[str] = None
         self._verification_event: Optional[asyncio.Event] = None
-        self._pending_verification = False
-
-        # Channel filtering
-        self._monitored_channels: List[str] = []
 
     # ── Callbacks ──────────────────────────────────────────────────────────
 
@@ -124,12 +120,8 @@ class MonitorService:
             return False, f"Не заполнено: {', '.join(missing)}"
         return True, ""
 
-    def needs_2fa(self) -> bool:
-        """Check if 2FA password is configured."""
-        cfg = self._config()
-        return bool(cfg.get("telethon_password"))
-
-    async def _parse_channels(self, raw: str) -> list[str]:
+    def _parse_channels(self, raw: str) -> list[str]:
+        """Normalize usernames and numeric chat IDs once at startup."""
         return [c.lstrip("@").strip() for c in raw.split(",") if c.strip()]
 
     # ── Bot handlers (aiogram 2.x) ─────────────────────────────────────────
@@ -215,7 +207,6 @@ class MonitorService:
             await self.telethon_client.start(**start_kwargs)
         except (PhoneCodeInvalidError, PhoneCodeExpiredError, PhoneCodeEmptyError, EOFError):
             self.log("📱 Запрос кода подтверждения…")
-            self._pending_verification = True
             self._verification_event = asyncio.Event()
 
             # Try to show code input screen
@@ -247,12 +238,9 @@ class MonitorService:
 
         self.log("✅ Авторизация успешна!")
 
-        channels = await self._parse_channels(cfg["channels"])
+        channels = self._parse_channels(cfg["channels"])
         self.log(f"👀 Мониторинг: {', '.join(channels)}")
         self.log(f"🔍 Фраза: '{cfg['target_phrase']}'")
-
-        # Store channels for filtering in handler
-        self._monitored_channels = channels
 
         # Register handler without decorator to avoid catcher error
         async def handler(event):
@@ -394,12 +382,10 @@ class MonitorService:
         self._verification_code = code
         if self._verification_event:
             self._verification_event.set()
-        self._pending_verification = False
         self.log("✅ Код подтверждения отправлен")
 
     def cancel_verification(self) -> None:
         """Called when user cancels code input."""
-        self._pending_verification = False
         if self._verification_event:
             self._verification_event.set()  # Signal with empty code
         self.log("❌ Ввод кода отменён")
