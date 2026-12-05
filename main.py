@@ -486,24 +486,6 @@ class MonitorScreen(Screen):
 # ── App ──────────────────────────────────────────────────────────────────────
 
 class MonitorApp(App):
-    def on_start(self):
-        """Request storage permissions on Android."""
-        try:
-            from jnius import autoclass
-            PythonActivity = autoclass('org.kivy.android.PythonActivity')
-            Activity = autoclass('android.app.Activity')
-            Build = autoclass('android.os.Build')
-            
-            # Check Android version (Android 13+ needs different permissions)
-            if Build.VERSION.SDK_INT >= 33:
-                # Android 13+ - use new storage permissions
-                pass  # Kivy handles this automatically
-            else:
-                # Android 12 and below - use legacy storage permissions
-                pass  # Kivy handles this automatically
-        except ImportError:
-            pass  # Not on Android, skip
-    
     def build(self) -> ScreenManager:
         sm = ScreenManager(transition=FadeTransition(duration=0.2))
         service = MonitorService()
