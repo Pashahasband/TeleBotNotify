@@ -199,12 +199,26 @@ class SettingsScreen(Screen):
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
+            # Search in app's internal directory
             import_dir = cfg.DATA_DIR
+            config_files = list(import_dir.glob("*.json"))
             
-            # Find latest config file
-            config_files = list(import_dir.glob("tgmonitor_config_*.json"))
+            # Also search in Download directory
+            try:
+                from android.storage import app_storage_path
+                download_dir = Path(app_storage_path()) / "Download"
+                if download_dir.exists():
+                    config_files.extend(download_dir.glob("*.json"))
+            except ImportError:
+                pass
+            
             if not config_files:
-                self._show_message("❌ Нет файлов конфига", False)
+                self._show_message(
+                    "❌ Нет JSON-файлов.\n"
+                    "1) Заполните поля → Сохранить\n"
+                    "2) Или положите .json в Download",
+                    False
+                )
                 return
             
             # Use the most recent file
