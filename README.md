@@ -42,7 +42,7 @@ buildozer android sdk
 # 4. Собери APK
 buildozer android debug
 
-# APK будет в: bin/TelegramMonitor-0.1.0-arm64-v8a-debug.apk
+# APK будет в каталоге `bin/`.
 ```
 
 ### Способ 3: Termux (на самом Android)
@@ -65,12 +65,12 @@ pip install telethon aiogram kivy
 ## Структура проекта
 
 ```
-v2/
+./
 ├── main.py              # Kivy-приложение (UI)
 ├── config.py            # Сохранение настроек (JSON)
 ├── monitor_service.py   # Логика мониторинга (Telethon + aiogram)
-├── requirements.txt     # Python-зависимости для Android
 ├── buildozer.spec       # Конфигурация сборки APK
+├── .github/workflows/   # GitHub Actions
 └── README.md            # Этот файл
 ```
 

@@ -10,10 +10,17 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+from html import escape
 from typing import Callable, List, Optional
 
 from aiogram import Bot, Dispatcher, types
 from telethon import TelegramClient, events
+from telethon.errors import (
+    PhoneCodeEmptyError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    SessionPasswordNeededError,
+)
 
 import config as app_config
 
@@ -47,7 +54,8 @@ class MonitorService:
         self.bot: Optional[Bot] = None
         self.dp: Optional[Dispatcher] = None
         self.is_running = False
-        self.notify_chat_id: Optional[int] = None
+        saved_chat_id = self._config().get("notify_chat_id")
+        self.notify_chat_id: Optional[int] = int(saved_chat_id) if saved_chat_id else None
 
         # Callbacks set by the UI layer
         self._on_log: Optional[Callable[[str], None]] = None
@@ -128,6 +136,9 @@ class MonitorService:
 
     async def _cmd_start(self, message: types.Message) -> None:
         self.notify_chat_id = message.from_user.id
+        cfg = self._config()
+        cfg["notify_chat_id"] = self.notify_chat_id
+        app_config.save_config(cfg)
         username = f"@{message.from_user.username}" if message.from_user.username else "unknown"
         self.log(f"✅ Бот активирован для {username}")
 
@@ -164,9 +175,9 @@ class MonitorService:
 
         alert = (
             f"🚨 <b>Найдено совпадение!</b>\n\n"
-            f"📢 <b>Канал:</b> {event.chat.title}\n"
-            f"📝 <b>Текст:</b> {_truncate(text)}\n"
-            f"🔗 <b>Ссылка:</b> {link}"
+            f"📢 <b>Канал:</b> {escape(event.chat.title or 'Без названия')}\n"
+            f"📝 <b>Текст:</b> {escape(_truncate(text))}\n"
+            f"🔗 <b>Ссылка:</b> {escape(link)}"
         )
 
         if self.notify_chat_id and self.bot:
@@ -202,39 +213,37 @@ class MonitorService:
 
         try:
             await self.telethon_client.start(**start_kwargs)
-        except Exception as exc:
-            error_msg = str(exc).lower()
-            # Check if we need verification code
-            if "code" in error_msg or "phone_code" in error_msg:
-                self.log("📱 Запрос кода подтверждения…")
-                self._pending_verification = True
-                self._verification_event = asyncio.Event()
+        except (PhoneCodeInvalidError, PhoneCodeExpiredError, PhoneCodeEmptyError, EOFError):
+            self.log("📱 Запрос кода подтверждения…")
+            self._pending_verification = True
+            self._verification_event = asyncio.Event()
 
-                # Try to show code input screen
-                if _code_input_screen:
-                    _code_input_screen.set_service(self)
-                    # Switch to code input screen
-                    from kivy.clock import Clock
-                    def switch_to_code(_):
-                        _code_input_screen.manager.current = "code_input"
-                    Clock.schedule_once(switch_to_code, 0.5)
+            # Try to show code input screen
+            if _code_input_screen:
+                _code_input_screen.set_service(self)
+                from kivy.clock import Clock
+                def switch_to_code(_):
+                    _code_input_screen.manager.current = "code_input"
+                Clock.schedule_once(switch_to_code, 0.5)
 
-                # Wait for user to enter code
-                await self._verification_event.wait()
+            # Wait for user to enter code
+            await self._verification_event.wait()
 
-                if self._verification_code:
-                    self.log(f"🔑 Код получен, повторная попытка…")
-                    start_kwargs["phone_code"] = self._verification_code
-                    try:
-                        await self.telethon_client.start(**start_kwargs)
-                    except Exception as exc2:
-                        self.log(f"❌ Ошибка с кодом: {exc2}")
-                        raise
-                else:
-                    self.log("❌ Код не введён")
-                    raise RuntimeError("Код подтверждения не введён")
+            if self._verification_code:
+                self.log("🔑 Код получен, повторная попытка…")
+                start_kwargs["phone_code"] = self._verification_code
+                try:
+                    await self.telethon_client.start(**start_kwargs)
+                except Exception as exc2:
+                    self.log(f"❌ Ошибка с кодом: {exc2}")
+                    raise
             else:
-                raise
+                self.log("❌ Код не введён")
+                raise RuntimeError("Код подтверждения не введён")
+        except SessionPasswordNeededError as exc:
+            raise RuntimeError("Требуется пароль 2FA Telegram") from exc
+        except Exception:
+            raise
 
         self.log("✅ Авторизация успешна!")
 
@@ -251,9 +260,12 @@ class MonitorService:
             if event.chat:
                 chat_username = event.chat.username
                 chat_title = event.chat.title
-                if chat_username and chat_username.lower() in [c.lower() for c in channels]:
+                normalized = {c.lower().lstrip("@") for c in channels}
+                if chat_username and chat_username.lower() in normalized:
                     await self._on_channel_message(event)
-                elif chat_title and chat_title.lower() in [c.lower() for c in channels]:
+                elif chat_title and chat_title.lower() in normalized:
+                    await self._on_channel_message(event)
+                elif event.chat_id is not None and str(event.chat_id) in normalized:
                     await self._on_channel_message(event)
 
         self.telethon_client.add_event_handler(handler, events.NewMessage)

@@ -42,9 +42,6 @@ class SettingsScreen(Screen):
         self._inputs: dict[str, TextInput] = {}
         self._build_ui()
         self._load_config()
-        # Bind text changes to auto-save
-        for key, txt in self._inputs.items():
-            txt.bind(text=lambda instance, value, k=key: self._auto_save(k, value))
 
     # ── UI ───────────────────────────────────────────────────────────────
 
@@ -166,15 +163,6 @@ class SettingsScreen(Screen):
         for key, txt in self._inputs.items():
             txt.text = data.get(key, "")
 
-    def _auto_save(self, key: str, value: str) -> None:
-        """Auto-save a single field when it changes."""
-        try:
-            data = cfg.load_config()
-            data[key] = value
-            cfg.save_config(data)
-        except Exception:
-            pass
-
     def _save_config(self) -> None:
         """Save all fields to config file."""
         data = {k: t.text for k, t in self._inputs.items()}
@@ -199,38 +187,37 @@ class SettingsScreen(Screen):
     def _import_config(self) -> None:
         """Import config from a JSON file."""
         try:
-            # Search in app's internal directory
-            import_dir = cfg.DATA_DIR
-            config_files = list(import_dir.glob("*.json"))
-            
-            # Also search in Download directory
-            try:
-                from android.storage import app_storage_path
-                download_dir = Path(app_storage_path()) / "Download"
-                if download_dir.exists():
-                    config_files.extend(download_dir.glob("*.json"))
-            except ImportError:
-                pass
-            
-            if not config_files:
-                self._show_message(
-                    "❌ Нет JSON-файлов.\n"
-                    "1) Заполните поля → Сохранить\n"
-                    "2) Или положите .json в Download",
-                    False
-                )
-                return
-            
-            # Use the most recent file
-            latest = max(config_files, key=lambda p: p.stat().st_mtime)
-            success, message = cfg.import_config(str(latest))
-            
+            from plyer import filechooser
+        except ImportError:
+            filechooser = None
+
+        if filechooser:
+            filechooser.open_file(filters=["*.json"], on_selection=self._on_config_file_selected)
+            return
+
+        self._import_latest_internal_config()
+
+    def _on_config_file_selected(self, selection) -> None:
+        """Import the file returned by Android's system picker."""
+        if not selection:
+            return
+        filepath = selection[0] if isinstance(selection, (list, tuple)) else selection
+        try:
+            success, message = cfg.import_config(str(filepath))
             if success:
                 self._load_config()
             self._show_message(message, success)
         except Exception as e:
-            import traceback
-            self._show_message(f"❌ Ошибка: {e}\n{traceback.format_exc()}", False)
+            self._show_message(f"❌ Ошибка импорта: {e}", False)
+
+    def _import_latest_internal_config(self) -> None:
+        """Desktop fallback for importing a JSON already in app storage."""
+        config_files = list(cfg.DATA_DIR.glob("*.json"))
+        if not config_files:
+            self._show_message("❌ Выберите JSON-файл через системный диалог", False)
+            return
+        latest = max(config_files, key=lambda p: p.stat().st_mtime)
+        self._on_config_file_selected(str(latest))
 
     def _reset_config(self) -> None:
         """Reset config to defaults."""

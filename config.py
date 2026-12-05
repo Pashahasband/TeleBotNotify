@@ -39,6 +39,7 @@ def default_config() -> dict:
         "channels": "",
         "target_phrase": "",
         "session_name": "monitor_session",
+        "notify_chat_id": None,
     }
 
 
