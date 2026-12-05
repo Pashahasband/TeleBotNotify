@@ -245,7 +245,7 @@ class MonitorService:
         # Store channels for filtering in handler
         self._monitored_channels = channels
 
-        @self.telethon_client.on(events.NewMessage)
+        # Register handler without decorator to avoid catcher error
         async def handler(event):
             # Filter by monitored channels
             if event.chat:
@@ -255,6 +255,8 @@ class MonitorService:
                     await self._on_channel_message(event)
                 elif chat_title and chat_title.lower() in [c.lower() for c in channels]:
                     await self._on_channel_message(event)
+
+        self.telethon_client.add_event_handler(handler, events.NewMessage)
 
         self._telethon_ready = True
         self._check_ready()
