@@ -42,6 +42,17 @@ class SettingsScreen(Screen):
         self._inputs: dict[str, TextInput] = {}
         self._build_ui()
         self._load_config()
+        self._picker_request_code = 4817
+        self._bind_android_picker()
+
+    def _bind_android_picker(self) -> None:
+        """Listen for the result of Android's document picker when available."""
+        try:
+            from android import activity
+            activity.bind(on_activity_result=self._on_android_activity_result)
+            self._android_activity = activity
+        except ImportError:
+            self._android_activity = None
 
     # ── UI ───────────────────────────────────────────────────────────────
 
@@ -185,16 +196,61 @@ class SettingsScreen(Screen):
 
     def _import_config(self) -> None:
         """Import config from a JSON file."""
-        try:
-            from plyer import filechooser
-        except ImportError:
-            filechooser = None
-
-        if filechooser:
-            filechooser.open_file(filters=["*.json"], on_selection=self._on_config_file_selected)
+        if self._android_activity:
+            self._open_android_picker()
             return
-
         self._import_latest_internal_config()
+
+    def _open_android_picker(self) -> None:
+        """Open Android's system picker and request a readable JSON document."""
+        from jnius import autoclass
+
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        Intent = autoclass("android.content.Intent")
+        intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        intent.setType("application/json")
+        PythonActivity.mActivity.startActivityForResult(intent, self._picker_request_code)
+
+    def _on_android_activity_result(self, request_code, result_code, intent) -> None:
+        if request_code != self._picker_request_code or not intent:
+            return
+        try:
+            from jnius import autoclass
+
+            Activity = autoclass("android.app.Activity")
+            if result_code != Activity.RESULT_OK:
+                return
+            uri = intent.getData()
+            if not uri:
+                self._show_message("❌ Файл не выбран", False)
+                return
+            imported = self._copy_android_uri(uri)
+            self._on_config_file_selected(str(imported))
+        except Exception as exc:
+            self._show_message(f"❌ Ошибка выбора файла: {exc}", False)
+
+    def _copy_android_uri(self, uri) -> Path:
+        """Copy a content:// URI into private storage before parsing it."""
+        from jnius import autoclass
+
+        PythonActivity = autoclass("org.kivy.android.PythonActivity")
+        resolver = PythonActivity.mActivity.getContentResolver()
+        stream = resolver.openInputStream(uri)
+        if stream is None:
+            raise OSError("Android не открыл выбранный файл")
+        destination = cfg.DATA_DIR / "imported_config.json"
+        try:
+            with destination.open("wb") as output:
+                buffer = bytearray(8192)
+                while True:
+                    count = stream.read(buffer)
+                    if count <= 0:
+                        break
+                    output.write(buffer[:count])
+        finally:
+            stream.close()
+        return destination
 
     def _on_config_file_selected(self, selection) -> None:
         """Import the file returned by Android's system picker."""
