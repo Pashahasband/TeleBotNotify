@@ -71,6 +71,7 @@ class MonitorService:
         # Verification code support
         self._verification_code: Optional[str] = None
         self._verification_event: Optional[asyncio.Event] = None
+        self._event_loop: Optional[asyncio.AbstractEventLoop] = None
 
     # ── Callbacks ──────────────────────────────────────────────────────────
 
@@ -228,9 +229,12 @@ class MonitorService:
 
             if self._verification_code:
                 self.log("🔑 Код получен, повторная попытка…")
-                start_kwargs["phone_code"] = self._verification_code
                 try:
-                    await self.telethon_client.start(**start_kwargs)
+                    await self.telethon_client.sign_in(
+                        phone=cfg["telethon_phone"],
+                        code=self._verification_code,
+                        password=cfg.get("telethon_password") or None,
+                    )
                 except Exception as exc2:
                     self.log(f"❌ Ошибка с кодом: {exc2}")
                     raise
@@ -318,6 +322,7 @@ class MonitorService:
         self._stopping = False
         self._telethon_ready = False
         self._bot_ready = False
+        self._event_loop = asyncio.get_running_loop()
 
         try:
             self._tasks = {
@@ -380,6 +385,7 @@ class MonitorService:
                 pass
             self.bot = None
         self.dp = None
+        self._event_loop = None
 
         self.is_running = False
         if not self._stopping:
@@ -402,12 +408,13 @@ class MonitorService:
     def submit_verification_code(self, code: str) -> None:
         """Called when user submits verification code from UI."""
         self._verification_code = code
-        if self._verification_event:
-            self._verification_event.set()
+        if self._verification_event and self._event_loop:
+            self._event_loop.call_soon_threadsafe(self._verification_event.set)
         self.log("✅ Код подтверждения отправлен")
 
     def cancel_verification(self) -> None:
         """Called when user cancels code input."""
-        if self._verification_event:
-            self._verification_event.set()  # Signal with empty code
+        self._verification_code = None
+        if self._verification_event and self._event_loop:
+            self._event_loop.call_soon_threadsafe(self._verification_event.set)
         self.log("❌ Ввод кода отменён")
