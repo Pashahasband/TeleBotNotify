@@ -1,9 +1,9 @@
 """
 Telegram Channel Monitor — Service layer.
 
-Runs two async clients in one event loop:
-  1. Telethon — subscribes to target channels and watches for phrases.
-  2. Aiogram 2.x — simple notification bot (/start, /help, /status).
+Runs the Telegram MTProto client and reports matches in the in-app event log.
+The outbound aiogram bot is intentionally disabled while the MTProto flow is
+being debugged.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def _truncate(text: str, length: int = 250) -> str:
 # ── MonitorService ───────────────────────────────────────────────────────────
 
 class MonitorService:
-    """Coordinates Telethon reader and Aiogram notifier."""
+    """Coordinates the Telethon reader and in-app notifications."""
 
     def __init__(self) -> None:
         self.telethon_client: Optional[TelegramClient] = None
@@ -112,7 +112,6 @@ class MonitorService:
                 ("API ID", "telethon_api_id"),
                 ("API Hash", "telethon_api_hash"),
                 ("Номер телефона", "telethon_phone"),
-                ("Токен бота", "bot_token"),
                 ("Каналы", "channels"),
                 ("Целевая фраза", "target_phrase"),
             ]
@@ -168,22 +167,14 @@ class MonitorService:
             link = "Ссылка недоступна (канал частный)"
 
         alert = (
-            f"🚨 <b>Найдено совпадение!</b>\n\n"
-            f"📢 <b>Канал:</b> {escape(event.chat.title or 'Без названия')}\n"
-            f"📝 <b>Текст:</b> {escape(_truncate(text))}\n"
-            f"🔗 <b>Ссылка:</b> {escape(link)}"
+            "🚨 Найдено совпадение!\n"
+            f"📢 Канал: {event.chat.title or 'Без названия'}\n"
+            f"📝 Текст: {_truncate(text)}\n"
+            f"🔗 Ссылка: {link}"
         )
-
-        if self.notify_chat_id and self.bot:
-            try:
-                await self.bot.send_message(
-                    chat_id=self.notify_chat_id, text=alert, parse_mode="HTML"
-                )
-                self.log(f"📨 Уведомление из '{event.chat.title}'")
-            except Exception as exc:
-                self.log(f"❌ Ошибка отправки: {exc}")
-        else:
-            self.log("⚠️ Chat ID не установлен. Отправь /start боту")
+        # Keep notification delivery local while the outbound bot is disabled.
+        # MonitorService.log updates both the on-screen log and monitor.log.
+        self.log(alert)
 
     # ── Telethon client ────────────────────────────────────────────────────
 
@@ -256,38 +247,10 @@ class MonitorService:
 
         await self.telethon_client.run_until_disconnected()
 
-    # ── Aiogram bot ────────────────────────────────────────────────────────
-
-    async def _run_bot(self, cfg: dict) -> None:
-        self.log("🤖 Запуск бота уведомлений…")
-
-        self.bot = Bot(token=cfg["bot_token"])
-        # aiogram 2.x requires the Bot instance in Dispatcher constructor.
-        self.dp = Dispatcher(self.bot)
-
-        self.dp.register_message_handler(self._cmd_start, commands=['start'])
-        self.dp.register_message_handler(self._cmd_help, commands=['help'])
-        self.dp.register_message_handler(self._cmd_status, commands=['status'])
-
-        while not self._stopping:
-            try:
-                await self.bot.get_me()
-                self._bot_ready = True
-                self._check_ready()
-                self.log("🤖 Бот запущен!")
-                await self.dp.start_polling(self.bot, polling_timeout=10)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                self._bot_ready = False
-                self.set_status("Ожидание сети бота…", False)
-                self.log(f"⚠️ Бот недоступен: {exc}. Повтор через 15 секунд")
-                await asyncio.sleep(15)
-
     # ── Coordination ───────────────────────────────────────────────────────
 
     def _check_ready(self) -> None:
-        if self._telethon_ready and self._bot_ready:
+        if self._telethon_ready:
             self.set_status("Мониторинг активен", True)
             self.log("🚀 Мониторинг запущен!")
 
@@ -307,10 +270,8 @@ class MonitorService:
         self._event_loop = asyncio.get_running_loop()
 
         try:
-            self._tasks = {
-                asyncio.create_task(self._run_telethon(cfg)),
-                asyncio.create_task(self._run_bot(cfg)),
-            }
+            self.log("ℹ️ Бот уведомлений временно отключён; уведомления только в приложении")
+            self._tasks = {asyncio.create_task(self._run_telethon(cfg))}
             done, pending = await asyncio.wait(
                 self._tasks, return_when=asyncio.FIRST_COMPLETED
             )
