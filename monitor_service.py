@@ -15,12 +15,7 @@ from typing import Callable, List, Optional
 
 from aiogram import Bot, Dispatcher, types
 from telethon import TelegramClient, events
-from telethon.errors import (
-    PhoneCodeEmptyError,
-    PhoneCodeExpiredError,
-    PhoneCodeInvalidError,
-    SessionPasswordNeededError,
-)
+from telethon.errors import SessionPasswordNeededError
 
 import config as app_config
 
@@ -205,46 +200,33 @@ class MonitorService:
         self.set_status("Авторизация…", False)
         self.log("🔐 Авторизация…")
 
-        # Prepare start kwargs
-        start_kwargs = {"phone": cfg["telethon_phone"]}
-        if cfg.get("telethon_password"):
-            start_kwargs["password"] = cfg["telethon_password"]
-
-        try:
-            await self.telethon_client.start(**start_kwargs)
-        except (PhoneCodeInvalidError, PhoneCodeExpiredError, PhoneCodeEmptyError, EOFError):
-            self.log("📱 Запрос кода подтверждения…")
+        await self.telethon_client.connect()
+        if await self.telethon_client.is_user_authorized():
+            self.log("✅ Существующая сессия Telegram восстановлена")
+        else:
+            self.log("📱 Отправляем код подтверждения…")
+            await self.telethon_client.send_code_request(cfg["telethon_phone"])
+            self._verification_code = None
             self._verification_event = asyncio.Event()
-
-            # Try to show code input screen
             if _code_input_screen:
                 _code_input_screen.set_service(self)
                 from kivy.clock import Clock
-                def switch_to_code(_):
-                    _code_input_screen.manager.current = "code_input"
-                Clock.schedule_once(switch_to_code, 0.5)
-
-            # Wait for user to enter code
+                Clock.schedule_once(
+                    lambda _: setattr(_code_input_screen.manager, "current", "code_input"),
+                    0.2,
+                )
             await self._verification_event.wait()
-
-            if self._verification_code:
-                self.log("🔑 Код получен, повторная попытка…")
-                try:
-                    await self.telethon_client.sign_in(
-                        phone=cfg["telethon_phone"],
-                        code=self._verification_code,
-                        password=cfg.get("telethon_password") or None,
-                    )
-                except Exception as exc2:
-                    self.log(f"❌ Ошибка с кодом: {exc2}")
-                    raise
-            else:
-                self.log("❌ Код не введён")
+            if not self._verification_code:
                 raise RuntimeError("Код подтверждения не введён")
-        except SessionPasswordNeededError as exc:
-            raise RuntimeError("Требуется пароль 2FA Telegram") from exc
-        except Exception:
-            raise
+            try:
+                await self.telethon_client.sign_in(
+                    phone=cfg["telethon_phone"], code=self._verification_code
+                )
+            except SessionPasswordNeededError:
+                password = cfg.get("telethon_password")
+                if not password:
+                    raise RuntimeError("Требуется пароль 2FA Telegram")
+                await self.telethon_client.sign_in(password=password)
 
         self.log("✅ Авторизация успешна!")
 
