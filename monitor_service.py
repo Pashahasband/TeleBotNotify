@@ -276,7 +276,8 @@ class MonitorService:
         self.log("🤖 Запуск бота уведомлений…")
 
         self.bot = Bot(token=cfg["bot_token"])
-        self.dp = Dispatcher()
+        # aiogram 2.x requires the Bot instance in Dispatcher constructor.
+        self.dp = Dispatcher(self.bot)
 
         self.dp.register_message_handler(self._cmd_start, commands=['start'])
         self.dp.register_message_handler(self._cmd_help, commands=['help'])
