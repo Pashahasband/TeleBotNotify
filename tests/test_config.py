@@ -13,6 +13,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result["telethon_api_id"], "")
         self.assertNotIn("unknown", result)
 
+    def test_normalize_config_keeps_2fa_and_legacy_wrapper(self):
+        result = config.normalize_config({"config": {
+            "telethon_password": "secret",
+            "bot_token": "token",
+        }})
+        self.assertEqual(result["telethon_password"], "secret")
+        self.assertEqual(result["bot_token"], "token")
+
     def test_save_and_load_config_are_atomic(self):
         with tempfile.TemporaryDirectory() as directory:
             data_dir = Path(directory) / "app"

@@ -37,6 +37,7 @@ def default_config() -> dict:
         "telethon_api_id": "",
         "telethon_api_hash": "",
         "telethon_phone": "",
+        "telethon_password": "",
         "bot_token": "",
         "channels": "",
         "target_phrase": "",
@@ -49,6 +50,9 @@ def normalize_config(data: dict[str, Any] | None) -> dict:
     """Merge persisted data with defaults and discard unknown values."""
     defaults = default_config()
     source = data if isinstance(data, dict) else {}
+    # Accept exports wrapped as {"config": {...}} from older builds.
+    if isinstance(source.get("config"), dict):
+        source = source["config"]
     return {key: source.get(key, value) for key, value in defaults.items()}
 
 
@@ -83,7 +87,7 @@ def save_config(data: dict) -> bool:
     try:
         temporary_file = CONFIG_FILE.with_suffix(".tmp")
         with open(temporary_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+            json.dump(normalize_config(data), f, ensure_ascii=False, indent=2)
         temporary_file.replace(CONFIG_FILE)
         return True
     except (IOError, OSError) as e:
@@ -113,7 +117,8 @@ def import_config(filepath: str) -> tuple[bool, str]:
         # Save to app storage - CHECK RESULT!
         saved = save_config(data)
         if saved:
-            return True, f"✅ Конфиг загружен из {filepath}"
+            fields = sum(1 for value in data.values() if value not in ("", None))
+            return True, f"✅ Конфиг загружен ({fields} полей)"
         else:
             return False, f"❌ Не удалось сохранить конфиг в {CONFIG_FILE}"
     except json.JSONDecodeError as e:
