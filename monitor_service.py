@@ -283,12 +283,20 @@ class MonitorService:
         self.dp.register_message_handler(self._cmd_help, commands=['help'])
         self.dp.register_message_handler(self._cmd_status, commands=['status'])
 
-        await self.bot.get_me()
-        self._bot_ready = True
-        self._check_ready()
-        self.log("🤖 Бот запущен!")
-
-        await self.dp.start_polling(self.bot, polling_timeout=10)
+        while not self._stopping:
+            try:
+                await self.bot.get_me()
+                self._bot_ready = True
+                self._check_ready()
+                self.log("🤖 Бот запущен!")
+                await self.dp.start_polling(self.bot, polling_timeout=10)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._bot_ready = False
+                self.set_status("Ожидание сети бота…", False)
+                self.log(f"⚠️ Бот недоступен: {exc}. Повтор через 15 секунд")
+                await asyncio.sleep(15)
 
     # ── Coordination ───────────────────────────────────────────────────────
 
@@ -359,16 +367,19 @@ class MonitorService:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
 
-        if self.telethon_client and self.telethon_client.is_connected():
+        if self.telethon_client:
             try:
                 await self.telethon_client.disconnect()
             except Exception:
                 pass
+            self.telethon_client = None
         if self.bot and self.bot.session:
             try:
                 await self.bot.session.close()
             except Exception:
                 pass
+            self.bot = None
+        self.dp = None
 
         self.is_running = False
         if not self._stopping:

@@ -381,6 +381,7 @@ class MonitorScreen(Screen):
         super().__init__(**kwargs)
         self._service: MonitorService | None = None
         self._loop = None
+        self._busy = False
         self._log_labels: list[Label] = []
         self._build_ui()
 
@@ -503,11 +504,16 @@ class MonitorScreen(Screen):
         self._status_label.text = f"{prefix} {status}"
         self._status_label.color = SUCCESS if running else TEXT_DIM
         self._start_btn.disabled = running
+        if self._busy:
+            self._start_btn.disabled = True
         self._stop_btn.disabled = not running
 
     # ── Monitoring lifecycle ───────────────────────────────────────────────
 
     def _start_monitoring(self) -> None:
+        if self._busy:
+            return
+        self._busy = True
         self._start_btn.text = "⏳ Запуск…"
         self._start_btn.disabled = True
         self._stop_btn.disabled = False
@@ -529,6 +535,7 @@ class MonitorScreen(Screen):
         finally:
             loop.close()
             self._loop = None
+            self._busy = False
             Clock.schedule_once(
                 lambda _: (
                     setattr(self._start_btn, "text", "▶ Старт"),
