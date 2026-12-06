@@ -445,6 +445,11 @@ class MonitorScreen(Screen):
         clear_btn.bind(on_press=lambda *_: self._clear_log())
         layout.add_widget(clear_btn)
 
+        layout.add_widget(Label(
+            text=f"Лог сохраняется: {cfg.LOG_FILE.name}",
+            color=TEXT_DIM, size_hint_y=None, height=25, font_size="11sp",
+        ))
+
         # Log scroll view
         scroll = ScrollView(size_hint=(1, 0.85))
         self._log_layout = BoxLayout(
@@ -469,8 +474,12 @@ class MonitorScreen(Screen):
     def _add_log(self, message: str) -> None:
         lbl = Label(
             text=message, color=TEXT, font_size="11sp",
+            size_hint_y=None,
             text_size=(self._log_layout.width - 20, None),
             halign="left", valign="top", markup=True,
+        )
+        lbl.bind(
+            texture_size=lambda instance, size: setattr(instance, "height", size[1] + 8)
         )
         self._log_layout.add_widget(lbl)
         self._log_labels.append(lbl)

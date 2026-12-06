@@ -89,6 +89,12 @@ class MonitorService:
         self.log_messages.append(entry)
         if len(self.log_messages) > 500:
             self.log_messages = self.log_messages[-500:]
+        try:
+            app_config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+            with app_config.LOG_FILE.open("a", encoding="utf-8") as log_file:
+                log_file.write(entry + "\n")
+        except OSError:
+            pass
         if self._on_log:
             self._on_log(entry)
 
@@ -256,7 +262,7 @@ class MonitorService:
                 elif event.chat_id is not None and str(event.chat_id) in normalized:
                     await self._on_channel_message(event)
 
-        self.telethon_client.add_event_handler(handler, events.NewMessage)
+        self.telethon_client.add_event_handler(handler, events.NewMessage())
 
         self._telethon_ready = True
         self._check_ready()
@@ -374,6 +380,10 @@ class MonitorService:
 
     def clear_log(self) -> None:
         self.log_messages.clear()
+        try:
+            app_config.LOG_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     # ── Verification code ──────────────────────────────────────────────────
 

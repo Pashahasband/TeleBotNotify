@@ -29,6 +29,7 @@ def _data_dir() -> Path:
 # Get data dir but don't create it yet - create lazily
 DATA_DIR = _data_dir()
 CONFIG_FILE = DATA_DIR / "monitor_config.json"
+LOG_FILE = DATA_DIR / "monitor.log"
 
 
 def default_config() -> dict:
