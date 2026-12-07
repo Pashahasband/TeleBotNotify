@@ -95,10 +95,6 @@ class SettingsScreen(Screen):
                 "Двухфакторный пароль Telegram\n(если установлен, иначе оставить пустым)",
             ),
             (
-                "Токен бота", "bot_token",
-                "@BotFather → /newbot →\nВзять токен (напр. 123456:ABC-DEF...)",
-            ),
-            (
                 "Каналы", "channels",
                 "Имена каналов через запятую\n(напр. @durov,@paveldurov)",
             ),

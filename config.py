@@ -3,6 +3,8 @@
 Сохраняется в JSON-файл на устройстве.
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
 from typing import Any
@@ -38,11 +40,9 @@ def default_config() -> dict:
         "telethon_api_hash": "",
         "telethon_phone": "",
         "telethon_password": "",
-        "bot_token": "",
         "channels": "",
         "target_phrase": "",
         "session_name": "monitor_session",
-        "notify_chat_id": None,
     }
 
 
@@ -112,8 +112,8 @@ def import_config(filepath: str) -> tuple[bool, str]:
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         data = normalize_config(data)
-        if not data.get("telethon_api_id") or not data.get("bot_token"):
-            return False, "❌ В конфиге отсутствуют обязательные поля"
+        if not data.get("telethon_api_id"):
+            return False, "❌ В конфиге отсутствует API ID"
         # Save to app storage - CHECK RESULT!
         saved = save_config(data)
         if saved:

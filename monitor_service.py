@@ -1,19 +1,15 @@
 """
 Telegram Channel Monitor — Service layer.
 
-Runs the Telegram MTProto client and reports matches in the in-app event log.
-The outbound aiogram bot is intentionally disabled while the MTProto flow is
-being debugged.
+Monitors Telegram channels via MTProto and reports matches in the in-app log.
 """
 
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from html import escape
 from typing import Callable, List, Optional
 
-from aiogram import Bot, Dispatcher, types
 from telethon import TelegramClient, events
 from telethon.errors import SessionPasswordNeededError
 
@@ -42,15 +38,11 @@ def _truncate(text: str, length: int = 250) -> str:
 # ── MonitorService ───────────────────────────────────────────────────────────
 
 class MonitorService:
-    """Coordinates the Telethon reader and in-app notifications."""
+    """Monitors Telegram channels and logs matching messages."""
 
     def __init__(self) -> None:
         self.telethon_client: Optional[TelegramClient] = None
-        self.bot: Optional[Bot] = None
-        self.dp: Optional[Dispatcher] = None
         self.is_running = False
-        saved_chat_id = self._config().get("notify_chat_id")
-        self.notify_chat_id: Optional[int] = int(saved_chat_id) if saved_chat_id else None
 
         # Callbacks set by the UI layer
         self._on_log: Optional[Callable[[str], None]] = None
@@ -61,7 +53,6 @@ class MonitorService:
         self._tasks: set[asyncio.Task] = set()
         self._stopping = False
         self._telethon_ready = False
-        self._bot_ready = False
 
         # Verification code support
         self._verification_code: Optional[str] = None
@@ -125,28 +116,6 @@ class MonitorService:
         """Normalize usernames and numeric chat IDs once at startup."""
         return [c.lstrip("@").strip() for c in raw.split(",") if c.strip()]
 
-    # ── Bot handlers (aiogram 2.x) ─────────────────────────────────────────
-
-    async def _cmd_start(self, message: types.Message) -> None:
-        self.notify_chat_id = message.from_user.id
-        cfg = self._config()
-        cfg["notify_chat_id"] = self.notify_chat_id
-        app_config.save_config(cfg)
-        username = f"@{message.from_user.username}" if message.from_user.username else "unknown"
-        self.log(f"✅ Бот активирован для {username}")
-
-    async def _cmd_help(self, message: types.Message) -> None:
-        await message.answer(
-            "Доступные команды:\n"
-            "/start — активировать уведомления\n"
-            "/help — показать справку\n"
-            "/status — статус мониторинга"
-        )
-
-    async def _cmd_status(self, message: types.Message) -> None:
-        state = "🟢 Работает" if self.is_running else "🔴 Остановлен"
-        await message.answer(f"Мониторинг: {state}")
-
     # ── Channel handler ────────────────────────────────────────────────────
 
     async def _on_channel_message(self, event) -> None:
@@ -172,8 +141,6 @@ class MonitorService:
             f"📝 Текст: {_truncate(text)}\n"
             f"🔗 Ссылка: {link}"
         )
-        # Keep notification delivery local while the outbound bot is disabled.
-        # MonitorService.log updates both the on-screen log and monitor.log.
         self.log(alert)
 
     # ── Telethon client ────────────────────────────────────────────────────
@@ -225,9 +192,8 @@ class MonitorService:
         self.log(f"👀 Мониторинг: {', '.join(channels)}")
         self.log(f"🔍 Фраза: '{cfg['target_phrase']}'")
 
-        # Register handler without decorator to avoid catcher error
+        # Register handler — filter by monitored channels
         async def handler(event):
-            # Filter by monitored channels
             if event.chat:
                 chat_username = event.chat.username
                 chat_title = event.chat.title
@@ -255,7 +221,7 @@ class MonitorService:
             self.log("🚀 Мониторинг запущен!")
 
     async def start_monitoring(self) -> None:
-        """Entry point — runs both clients until one stops."""
+        """Start MTProto monitoring."""
         ok, msg = self.validate()
         if not ok:
             self.set_status(msg, False)
@@ -266,11 +232,9 @@ class MonitorService:
         self.set_status("Подключение…", False)
         self._stopping = False
         self._telethon_ready = False
-        self._bot_ready = False
         self._event_loop = asyncio.get_running_loop()
 
         try:
-            self.log("ℹ️ Бот уведомлений временно отключён; уведомления только в приложении")
             self._tasks = {asyncio.create_task(self._run_telethon(cfg))}
             done, pending = await asyncio.wait(
                 self._tasks, return_when=asyncio.FIRST_COMPLETED
@@ -282,7 +246,7 @@ class MonitorService:
                     raise exc
 
             if pending and not self._stopping:
-                raise RuntimeError("Один из клиентов неожиданно остановлен")
+                raise RuntimeError("Клиент неожиданно остановлен")
 
         except Exception as exc:
             self.log(f"❌ Ошибка: {exc}")
@@ -293,16 +257,6 @@ class MonitorService:
     async def stop_monitoring(self) -> None:
         self.log("🛑 Остановка мониторинга…")
         self._stopping = True
-
-        if self.dp:
-            try:
-                await self.dp.stop_polling()
-            except RuntimeError:
-                pass
-
-        if self.telethon_client and self.telethon_client.is_connected():
-            await self.telethon_client.disconnect()
-
         await self._cleanup()
         self.set_status("Остановлен", False)
         self.log("🛑 Остановлено")
@@ -321,15 +275,8 @@ class MonitorService:
             except Exception:
                 pass
             self.telethon_client = None
-        if self.bot and self.bot.session:
-            try:
-                await self.bot.session.close()
-            except Exception:
-                pass
-            self.bot = None
-        self.dp = None
-        self._event_loop = None
 
+        self._event_loop = None
         self.is_running = False
         if not self._stopping:
             self.set_status("Неожиданная остановка", False)
