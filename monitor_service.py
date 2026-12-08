@@ -11,7 +11,13 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from telethon import TelegramClient, events
-from telethon.errors import SessionPasswordNeededError
+from telethon.errors import (
+    PasswordHashInvalidError,
+    PhoneCodeExpiredError,
+    PhoneCodeInvalidError,
+    SessionPasswordNeededError,
+    SessionRevivedError,
+)
 
 import config as app_config
 
@@ -169,10 +175,7 @@ class MonitorService:
             if _code_input_screen:
                 _code_input_screen.set_service(self)
                 from kivy.clock import Clock
-                Clock.schedule_once(
-                    lambda _: setattr(_code_input_screen.manager, "current", "code_input"),
-                    0.2,
-                )
+                Clock.schedule_once(lambda _: _code_input_screen.open(), 0.2)
             await self._verification_event.wait()
             if not self._verification_code:
                 raise RuntimeError("Код подтверждения не введён")
@@ -180,13 +183,30 @@ class MonitorService:
                 await self.telethon_client.sign_in(
                     phone=cfg["telethon_phone"], code=self._verification_code
                 )
+            except PhoneCodeInvalidError:
+                raise RuntimeError("Неверный код подтверждения. Попробуйте ещё раз.")
+            except PhoneCodeExpiredError:
+                raise RuntimeError("Код подтверждения истёк. Запросите новый.")
             except SessionPasswordNeededError:
                 password = cfg.get("telethon_password")
                 if not password:
                     raise RuntimeError("Требуется пароль 2FA Telegram")
-                await self.telethon_client.sign_in(password=password)
+                try:
+                    await self.telethon_client.sign_in(password=password)
+                except PasswordHashInvalidError:
+                    raise RuntimeError("Неверный пароль 2FA")
+            except SessionRevivedError:
+                self.log("🔄 Сессия обновлена, переподключение…")
+                await self.telethon_client.connect()
+            except Exception as exc:
+                raise RuntimeError(f"Ошибка авторизации: {exc}")
 
         self.log("✅ Авторизация успешна!")
+
+        # Dismiss the code dialog after successful auth
+        if _code_input_screen:
+            from kivy.clock import Clock
+            Clock.schedule_once(lambda _: _code_input_screen.dismiss(), 0.5)
 
         channels = self._parse_channels(cfg["channels"])
         self.log(f"👀 Мониторинг: {', '.join(channels)}")
@@ -300,11 +320,15 @@ class MonitorService:
         self._verification_code = code
         if self._verification_event and self._event_loop:
             self._event_loop.call_soon_threadsafe(self._verification_event.set)
-        self.log("✅ Код подтверждения отправлен")
+            self.log("✅ Код подтверждения отправлен")
+        else:
+            self.log("❌ Ошибка: нет активного event loop для приёма кода")
 
     def cancel_verification(self) -> None:
         """Called when user cancels code input."""
         self._verification_code = None
         if self._verification_event and self._event_loop:
             self._event_loop.call_soon_threadsafe(self._verification_event.set)
-        self.log("❌ Ввод кода отменён")
+            self.log("❌ Ввод кода отменён")
+        else:
+            self.log("❌ Ошибка: нет активного event loop для отмены кода")

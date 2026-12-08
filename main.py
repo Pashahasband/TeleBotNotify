@@ -14,6 +14,7 @@ from kivy.clock import Clock
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
+from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.screenmanager import Screen, ScreenManager, FadeTransition
 from kivy.uix.textinput import TextInput
@@ -353,16 +354,19 @@ class SettingsScreen(Screen):
         monitor_screen.set_service(self._service)
 
 
-class CodeInputScreen(Screen):
-    """Screen for entering SMS verification code."""
+class CodeInputDialog(Popup):
+    """Popup dialog for entering SMS verification code."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._service: MonitorService | None = None
+        self._auto_dismiss = False
         self._build_ui()
 
     def _build_ui(self) -> None:
         layout = BoxLayout(orientation="vertical", padding=20, spacing=15)
+        layout.size_hint = (0.9, None)
+        layout.height = 300
 
         title = Label(
             text="🔐 Введите код подтверждения",
@@ -378,7 +382,7 @@ class CodeInputScreen(Screen):
 
         self._code_input = TextInput(
             hint_text="Код из SMS", multiline=False,
-            size_hint=(1, 0.2), font_size="18sp",
+            size_hint=(1, 0.25), font_size="20sp",
             background_color=CARD_BG, foreground_color=TEXT,
             input_filter="digits",
         )
@@ -398,7 +402,7 @@ class CodeInputScreen(Screen):
         cancel_btn.bind(on_press=lambda *_: self._cancel())
         layout.add_widget(cancel_btn)
 
-        self.add_widget(layout)
+        self.content = layout
 
     def set_service(self, service: MonitorService) -> None:
         self._service = service
@@ -407,28 +411,53 @@ class CodeInputScreen(Screen):
         code = self._code_input.text.strip()
         if not code:
             return
-        if self._service:
+        if not self._service:
+            self._show_error("❌ Сервис не инициализирован")
+            return
+        try:
             self._service.submit_verification_code(code)
             self._code_input.text = ""
-            self._code_input.hint_text = "⏳ Проверка…"
-            Clock.schedule_once(lambda _: setattr(self._code_input, "hint_text", "Код из SMS"), 3)
+            self._code_input.hint_text = "⏳ Проверка кода…"
+            self._code_input.disabled = True
+            self._auto_dismiss = True
+        except Exception as exc:
+            self._show_error(f"❌ Ошибка отправки кода: {exc}")
 
     def _cancel(self) -> None:
         if self._service:
             self._service.cancel_verification()
-        self.manager.current = "monitor"
+        self._code_input.disabled = False
+        self._code_input.hint_text = "Код из SMS"
+        self.dismiss()
+
+    def _show_error(self, message: str) -> None:
+        error_label = Label(
+            text=message, color=(0.8, 0.2, 0.2), font_size="12sp",
+            size_hint_y=None, height=25,
+        )
+        self.content.add_widget(error_label)
+        Clock.schedule_once(
+            lambda _: self.content.remove_widget(error_label)
+            if error_label in self.content.children else None,
+            3,
+        )
+
+    def on_dismiss(self) -> None:
+        """Cancel verification when dialog is dismissed."""
+        if self._service and not self._auto_dismiss:
+            self._service.cancel_verification()
 
 
 class MonitorScreen(Screen):
     """Live monitoring dashboard with log."""
 
-    def __init__(self, **kwargs):
+    def __init__(self, code_dialog: CodeInputDialog, **kwargs):
         super().__init__(**kwargs)
         self._service: MonitorService | None = None
         self._loop = None
         self._busy = False
         self._log_labels: list[Label] = []
-        self._build_ui()
+        self._code_dialog = code_dialog
 
     # ── Service wiring ───────────────────────────────────────────────────
 
@@ -607,13 +636,12 @@ class MonitorApp(App):
         sm = ScreenManager(transition=FadeTransition(duration=0.2))
         service = MonitorService()
 
-        # Set up code input screen reference
-        code_screen = CodeInputScreen(name="code_input")
-        sm.add_widget(code_screen)
-        set_code_input_screen(code_screen)
+        # Create code dialog (popup, not a separate screen)
+        code_dialog = CodeInputDialog()
+        set_code_input_screen(code_dialog)
 
         sm.add_widget(SettingsScreen(service, name="settings"))
-        sm.add_widget(MonitorScreen(name="monitor"))
+        sm.add_widget(MonitorScreen(code_dialog, name="monitor"))
 
         return sm
 
