@@ -16,7 +16,6 @@ from telethon.errors import (
     PhoneCodeExpiredError,
     PhoneCodeInvalidError,
     SessionPasswordNeededError,
-    SessionRevivedError,
 )
 
 import config as app_config
@@ -195,9 +194,6 @@ class MonitorService:
                     await self.telethon_client.sign_in(password=password)
                 except PasswordHashInvalidError:
                     raise RuntimeError("Неверный пароль 2FA")
-            except SessionRevivedError:
-                self.log("🔄 Сессия обновлена, переподключение…")
-                await self.telethon_client.connect()
             except Exception as exc:
                 raise RuntimeError(f"Ошибка авторизации: {exc}")
 
