@@ -647,4 +647,10 @@ class MonitorApp(App):
 
 
 if __name__ == "__main__":
-    MonitorApp().run()
+    print("=== Telegram Monitor starting ===")
+    try:
+        MonitorApp().run()
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        print(f"=== FATAL: {exc} ===")
